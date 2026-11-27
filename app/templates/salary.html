@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+
+{% block title %}Salary Manager - StealthOak{% endblock %}
+
+{% block content %}
+<div class="salary-page">
+    <header class="salary-header">
+        <div>
+            <p class="salary-eyebrow">PERSONAL FINANCE</p>
+            <h2>Salary Manager</h2>
+        </div>
+        <form method="get" class="salary-month-form">
+            <label for="salary-month">Salary month</label>
+            <input id="salary-month" type="month" name="month" value="{{ selected_month }}" required>
+            <button type="submit" class="btn btn-secondary">View</button>
+            <button type="button" class="btn btn-secondary salary-settings-button" id="open-tax-settings" aria-label="Edit tax rates" title="Edit tax rates">⚙</button>
+        </form>
+    </header>
+
+    <div class="salary-overview">
+        <div><span>Salary received</span><strong class="pv">{{ total_received|format_currency('EUR') if total_received is not none else '—' }}</strong></div>
+        <div><span>Estimated net</span><strong class="pv">{{ total_estimate|format_currency('EUR') if total_estimate is not none else '—' }}</strong></div>
+    </div>
+
+    <section class="salary-section" aria-labelledby="payslips-heading">
+        <div class="salary-section-heading">
+            <div><h3 id="payslips-heading">Payslips</h3><span>{{ payslips|length }} in {{ selected_month }}</span></div>
+            <button type="button" class="btn btn-primary" id="add-payslip">+ Add payslip</button>
+        </div>
+        {% if payslips %}
+        <div class="salary-list">
+            {% for payslip in payslips %}
+            <details class="salary-record">
+                <summary>
+                    <div class="salary-record-title"><strong>{{ payslip.label }}</strong><span>{% if payslip.received_date %}Received {{ payslip.received_date|format_date_dd_mm_yyyy }} · {% else %}Date not set · {% endif %}Base <span class="pv">{{ payslip.base|format_currency('EUR') }}</span></span></div>
+                    <div class="salary-record-value"><span>Net Salary</span><strong class="pv">{{ payslip.actual_net|format_currency('EUR') if payslip.actual_net is not none else '—' }}</strong></div>
+                </summary>
+                <div class="salary-details">
+                    <div class="salary-detail-grid">
+                        <div><span>Phone benefit</span><strong class="pv">{{ payslip.phone_benefit|format_currency('EUR') }}</strong></div>
+                        <div><span>Commuter ticket</span><strong class="pv">{{ payslip.commuter|format_currency('EUR') }}</strong></div>
+                        <div><span>Total tax deductions</span><strong class="pv">{{ payslip.tax_deductions|format_currency('EUR') if payslip.tax_deductions is not none else '—' }}</strong></div>
+                        <div><span>Actual deductions</span><strong class="pv">{{ payslip.actual_deductions|format_currency('EUR') if payslip.actual_deductions is not none else '—' }}</strong></div>
+                    </div>
+                    {% if payslip.estimate %}
+                    <div class="salary-detail-grid">
+                        <div><span>Withholding Tax· {{ payslip.withholding_rate }}%</span><strong class="pv">{{ payslip.estimate.withholding|format_currency('EUR') }}</strong></div>
+                        <div><span>Pension Insurance· {{ payslip.pension_rate }}%</span><strong class="pv">{{ payslip.estimate.pension|format_currency('EUR') }}</strong></div>
+                        <div><span>Unemployment Insurance· {{ payslip.unemployment_rate }}%</span><strong class="pv">{{ payslip.estimate.unemployment|format_currency('EUR') }}</strong></div>
+                    </div>
+                    {% endif %}
+                    {% for line in payslip.lines %}<div class="salary-line"><span>{{ line.name }} <small>{{ 'Earning' if line.kind == 'extra' else 'Actual deduction' }}</small></span><strong class="pv">{{ line.amount|format_currency('EUR') }}</strong></div>{% endfor %}
+                    {% if payslip.notes %}<p class="salary-note">{{ payslip.notes }}</p>{% endif %}
+                    <div class="salary-actions"><button type="button" class="btn btn-small btn-secondary" data-edit-payslip="{{ payslip.id }}">Edit</button><button type="button" class="btn btn-small btn-danger" data-delete-payslip="{{ payslip.id }}">Delete</button></div>
+                </div>
+            </details>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="salary-empty">No payslips for this month.</div>
+        {% endif %}
+    </section>
+
+</div>
+
+<dialog id="tax-settings-dialog" class="salary-dialog salary-dialog-small" aria-labelledby="tax-settings-title">
+    <form id="tax-settings-form" class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="tax-settings-title">Tax rates</h3><button type="button" class="salary-close" data-close="tax-settings-dialog" aria-label="Close" title="Close">×</button></div>
+        <div class="salary-form-body">
+            <p id="tax-settings-error" class="salary-error" role="alert" hidden></p>
+            <div class="salary-form-grid">
+                <label>Withholding (%)<input type="number" name="withholding_rate" min="0" max="100" step="0.000001" required></label>
+                <label>Pension (%)<input type="number" name="pension_rate" min="0" max="100" step="0.000001" required></label>
+                <label>Unemployment (%)<input type="number" name="unemployment_rate" min="0" max="100" step="0.000001" required></label>
+            </div>
+        </div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-close="tax-settings-dialog">Cancel</button><button type="submit" class="btn btn-primary">Save rates</button></div>
+    </form>
+</dialog>
+
+<dialog id="payslip-dialog" class="salary-dialog" aria-labelledby="payslip-dialog-title">
+    <form id="payslip-form" class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="payslip-dialog-title">Add payslip</h3><button type="button" class="salary-close" data-close="payslip-dialog" aria-label="Close" title="Close">×</button></div>
+        <div class="salary-form-body">
+            <p id="payslip-error" class="salary-error" role="alert" hidden></p>
+            <div class="salary-form-grid">
+                <label>Salary month<input type="month" name="salary_month" value="{{ selected_month }}" required></label>
+                <label>Received date<input type="date" name="received_date"></label>
+                <label>Label<input name="label" maxlength="100" placeholder="Monthly payslip" required></label>
+                <label>Base salary (€)<input type="number" name="base" min="0" max="9999999999" step="0.01" required></label>
+                <label>Phone benefit (€)<input type="number" name="phone_benefit" min="0" max="9999999999" step="0.01" value="0" required></label>
+                <label>Commuter ticket (€)<input type="number" name="commuter" min="0" max="9999999999" step="0.01" value="0" required></label>
+            </div>
+            <div class="salary-form-subheading"><h4>Additional cash earnings</h4><button type="button" class="btn btn-small btn-secondary" data-add-line="extra">+ Add earning</button></div>
+            <div id="extra-lines" class="salary-lines"></div>
+            <div class="salary-form-subheading"><h4>Payslip amounts</h4><button type="button" class="btn btn-small btn-secondary" id="recalculate-payslip">Recalculate</button></div>
+            <p class="salary-estimate-note">Calculated estimate; check against your payslip.</p>
+            <div class="salary-form-grid">
+                <label>Withholding (€)<input type="number" name="actual_withholding" min="0" max="9999999999" step="0.01"></label>
+                <label>Pension (€)<input type="number" name="actual_pension" min="0" max="9999999999" step="0.01"></label>
+                <label>Unemployment (€)<input type="number" name="actual_unemployment" min="0" max="9999999999" step="0.01"></label>
+                <label>Payslip net (€)<input type="number" name="actual_net" min="0" max="9999999999" step="0.01"></label>
+            </div>
+            <div class="salary-form-subheading"><h4>Other actual deductions</h4><button type="button" class="btn btn-small btn-secondary" data-add-line="deduction">+ Add deduction</button></div>
+            <div id="deduction-lines" class="salary-lines"></div>
+            <label>Notes<textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+        </div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-close="payslip-dialog">Cancel</button><button type="submit" class="btn btn-primary">Save payslip</button></div>
+    </form>
+</dialog>
+
+<template id="salary-line-template">
+    <div class="salary-line-input"><label>Name<input name="line_name" maxlength="100" required></label><label>Amount (€)<input type="number" name="line_amount" min="0" max="9999999999" step="0.01" required></label><button type="button" class="salary-remove" aria-label="Remove line" title="Remove line">×</button></div>
+</template>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.salary-page { max-width: 1200px; margin: 0 auto; }
+.salary-header { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.salary-header h2 { font-size: 1.8rem; line-height: 1.2; }
+.salary-eyebrow { color: var(--color-primary); font-size: .7rem; font-weight: 700; margin-bottom: .35rem; }
+.salary-month-form { display: flex; align-items: end; gap: .5rem; }
+.salary-month-form label { color: var(--color-text-muted); font-size: .85rem; }
+.salary-settings-button { width: 40px; height: 40px; padding: 0; font-size: 1.15rem; }
+.salary-month-form input, .salary-form input, .salary-form textarea { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); border-radius: 4px; padding: .55rem .65rem; font: inherit; min-width: 0; }
+.salary-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block: 1px solid var(--color-border); margin-bottom: 1.8rem; }
+.salary-overview > div { padding: 1rem 1rem 1rem 0; display: flex; flex-direction: column; gap: .3rem; }
+.salary-overview span, .salary-record-value span, .salary-details span { color: var(--color-text-muted); font-size: .8rem; }
+.salary-overview strong { font-size: 1.4rem; overflow-wrap: anywhere; }
+.salary-section { margin-bottom: 2rem; }
+.salary-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .75rem; }
+.salary-section-heading h3 { font-size: 1.1rem; }
+.salary-section-heading span { font-size: .8rem; color: var(--color-text-muted); }
+.salary-list { border-top: 1px solid var(--color-border); }
+.salary-record { border-bottom: 1px solid var(--color-border); }
+.salary-record summary { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(110px, 160px)); align-items: center; gap: .75rem; cursor: pointer; padding: .9rem .25rem; }
+.salary-record-title, .salary-record-value { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.salary-record-title span { font-size: .8rem; color: var(--color-text-muted); }
+.salary-record-value strong { font-size: .95rem; }  
+.salary-details { padding: .5rem .25rem 1rem; }
+.salary-details strong { font-size: .875rem; }
+.salary-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem .75rem; margin-bottom: .65rem; }
+.salary-detail-grid > div { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.salary-line { display: flex; justify-content: space-between; gap: 1rem; padding: .25rem 0; }
+.salary-line { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
+.salary-line > span { min-width: 0; overflow-wrap: anywhere; }
+.salary-line small { color: var(--color-text-muted); }
+.salary-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-muted); font-size: .85rem; margin: .75rem 0; }
+.salary-actions { display: flex; gap: .5rem; margin-top: .75rem; }
+.salary-empty { padding: 1.25rem 0; color: var(--color-text-muted); border-top: 1px solid var(--color-border); font-size: .9rem; }
+.salary-dialog { width: min(760px, calc(100% - 2rem)); max-height: min(90vh, 900px); margin: auto; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-lg); }
+.salary-dialog-small { width: min(560px, calc(100% - 2rem)); }
+.salary-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.salary-form { display: flex; flex-direction: column; max-height: min(90vh, 900px); }
+.salary-dialog-heading, .salary-dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.25rem; }
+.salary-dialog-heading { border-bottom: 1px solid var(--color-border); }
+.salary-dialog-actions { justify-content: flex-end; border-top: 1px solid var(--color-border); }
+.salary-form-body { overflow-y: auto; padding: 1.25rem; }
+.salary-form label { display: flex; flex-direction: column; gap: .3rem; font-size: .83rem; color: var(--color-text-muted); }
+.salary-form textarea { resize: vertical; }
+.salary-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.salary-form-subheading { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin: 1.25rem 0 .65rem; }
+.salary-form-subheading h4 { font-size: .9rem; }
+.salary-lines { display: grid; gap: .5rem; }
+.salary-line-input { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; align-items: end; gap: .5rem; }
+.salary-close, .salary-remove { border: 0; background: transparent; color: var(--color-text-muted); font-size: 1.5rem; cursor: pointer; width: 32px; height: 36px; }
+.salary-error { color: var(--color-loss); margin-bottom: .75rem; white-space: pre-line; }
+.salary-estimate-note { color: var(--color-text-muted); font-size: .8rem; margin-bottom: .65rem; }
+@media (max-width: 650px) {
+    .salary-header { align-items: start; flex-direction: column; }
+    .salary-overview { grid-template-columns: 1fr; }
+    .salary-overview > div { padding: .65rem 0; flex-direction: row; justify-content: space-between; align-items: center; gap: 1rem; }
+    .salary-overview strong { font-size: 1.05rem; text-align: right; }
+    .salary-record summary { grid-template-columns: minmax(0, 1fr) minmax(90px, 120px); }
+    .salary-record-value:last-child { grid-column: 2; }
+    .salary-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .salary-form-grid { grid-template-columns: 1fr; }
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script type="application/json" id="salary-payslips-data">{{ payslips|tojson }}</script>
+<script type="application/json" id="salary-settings-data">{{ tax_settings|tojson }}</script>
+<script>
+(function () {
+    const payslips = JSON.parse(document.getElementById('salary-payslips-data').textContent);
+    const settings = JSON.parse(document.getElementById('salary-settings-data').textContent);
+    const payslipForm = document.getElementById('payslip-form');
+    const settingsForm = document.getElementById('tax-settings-form');
+    let editingPayslip = null;
+    let previewTimer = null;
+    let previewVersion = 0;
+    let changedAmounts = new Set();
+    let calculationDirty = false;
+    let editingHasRates = false;
+    let preserveNetAdjustment = false;
+    const calculatedFields = ['actual_withholding', 'actual_pension', 'actual_unemployment', 'actual_net'];
+
+    function setField(form, name, value) { form.elements[name].value = value == null ? '' : value; }
+    function openSettings() {
+        settingsForm.reset();
+        document.getElementById('tax-settings-error').hidden = true;
+        for (const name of ['withholding_rate', 'pension_rate', 'unemployment_rate']) setField(settingsForm, name, settings[name]);
+        document.getElementById('tax-settings-dialog').showModal();
+    }
+    function collectLines() {
+        const lines = [];
+        for (const kind of ['extra', 'deduction']) {
+            document.querySelectorAll('#' + kind + '-lines .salary-line-input').forEach(row => lines.push({kind, name: row.querySelector('[name=line_name]').value, amount: row.querySelector('[name=line_amount]').value}));
+        }
+        return lines;
+    }
+    async function refreshPrefill() {
+        const version = ++previewVersion;
+        const error = document.getElementById('payslip-error');
+        const lines = collectLines();
+        const base = payslipForm.elements.base;
+        const phone = payslipForm.elements.phone_benefit;
+        const commuter = payslipForm.elements.commuter;
+        if (![base, phone, commuter].every(input => input.value !== '' && input.checkValidity()) || lines.some(line => !line.name.trim() || line.amount === '')) return false;
+        const data = {base: base.value, phone_benefit: phone.value, commuter: commuter.value, lines, payslip_id: editingPayslip, settings_revision: editingPayslip ? null : settings.revision, preserve_net_adjustment: preserveNetAdjustment};
+        for (const name of calculatedFields.slice(0, 3)) {
+            if (changedAmounts.has(name) && payslipForm.elements[name].value !== '') data[name] = payslipForm.elements[name].value;
+        }
+        try {
+            const response = await fetch('/salary-manager/payslips/estimate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+            const payload = await response.json();
+            if (!response.ok) throw new Error(Array.isArray(payload.detail) ? payload.detail.map(item => item.msg).join('\n') : payload.detail || 'Unable to calculate.');
+            if (version !== previewVersion) return false;
+            for (const name of calculatedFields) {
+                if (!changedAmounts.has(name)) setField(payslipForm, name, payload[name.replace('actual_', '')]);
+            }
+            calculationDirty = false;
+            error.hidden = true;
+            return true;
+        } catch (failure) {
+            if (version === previewVersion) { error.textContent = failure.message; error.hidden = false; }
+            return false;
+        }
+    }
+    function schedulePrefill() {
+        if (editingPayslip && !editingHasRates) return;
+        calculationDirty = true;
+        previewVersion++;
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(refreshPrefill, 200);
+    }
+    function addLine(kind, line = {}) {
+        const row = document.getElementById('salary-line-template').content.firstElementChild.cloneNode(true);
+        row.querySelector('[name=line_name]').value = line.name || '';
+        row.querySelector('[name=line_amount]').value = line.amount || '';
+        row.querySelector('button').addEventListener('click', () => { row.remove(); schedulePrefill(); });
+        document.getElementById(kind + '-lines').appendChild(row);
+    }
+    function openPayslip(record) {
+        if (!record && !settings.configured) { openSettings(); return; }
+        payslipForm.reset();
+        clearTimeout(previewTimer);
+        previewVersion++;
+        editingHasRates = !!(record && record.estimate);
+        preserveNetAdjustment = editingHasRates;
+        calculationDirty = false;
+        changedAmounts = new Set();
+        if (record) {
+            for (const name of calculatedFields.slice(0, 3)) {
+                const estimateName = name.replace('actual_', '');
+                if (!record.estimate || record[name] == null || record[name] !== record.estimate[estimateName]) changedAmounts.add(name);
+            }
+            if (!record.estimate || record.actual_net == null || record.actual_withholding == null || record.actual_pension == null || record.actual_unemployment == null) changedAmounts.add('actual_net');
+        }
+        document.getElementById('payslip-error').hidden = true;
+        document.getElementById('extra-lines').replaceChildren();
+        document.getElementById('deduction-lines').replaceChildren();
+        editingPayslip = record ? record.id : null;
+        document.getElementById('payslip-dialog-title').textContent = record ? 'Edit payslip' : 'Add payslip';
+        if (record) Object.keys(record).forEach(name => { if (payslipForm.elements[name]) setField(payslipForm, name, record[name]); });
+        if (record) record.lines.forEach(line => addLine(line.kind, line));
+        document.getElementById('payslip-dialog').showModal();
+    }
+    async function save(form, url, method, errorId, extra) {
+        const error = document.getElementById(errorId);
+        error.hidden = true;
+        const data = Object.fromEntries(new FormData(form));
+        for (const name of ['received_date', 'withholding_rate', 'pension_rate', 'unemployment_rate', 'actual_withholding', 'actual_pension', 'actual_unemployment', 'actual_net']) {
+            if (name in data && data[name] === '') data[name] = null;
+        }
+        delete data.line_name;
+        delete data.line_amount;
+        Object.assign(data, extra);
+        try {
+            const response = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+            if (!response.ok) {
+                const payload = await response.json().catch(() => null);
+                const detail = payload && payload.detail;
+                throw new Error(Array.isArray(detail) ? detail.map(item => item.msg).join('\n') : (detail || 'Unable to save. Please try again.'));
+            }
+            location.assign('/salary-manager?month=' + encodeURIComponent(data.salary_month));
+        } catch (failure) {
+            error.textContent = failure.message;
+            error.hidden = false;
+        }
+    }
+    async function remove(url) {
+        if (!confirm('Delete this record?')) return;
+        try {
+            const response = await fetch(url, {method: 'DELETE'});
+            if (!response.ok) throw new Error('Unable to delete this record.');
+            location.reload();
+        } catch (failure) { alert(failure.message); }
+    }
+    document.getElementById('add-payslip').addEventListener('click', () => openPayslip(null));
+    document.getElementById('open-tax-settings').addEventListener('click', openSettings);
+    document.getElementById('recalculate-payslip').addEventListener('click', () => { changedAmounts.clear(); preserveNetAdjustment = false; clearTimeout(previewTimer); refreshPrefill(); });
+    document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.close).close()));
+    document.querySelectorAll('[data-add-line]').forEach(button => button.addEventListener('click', () => addLine(button.dataset.addLine)));
+    document.querySelectorAll('[data-edit-payslip]').forEach(button => button.addEventListener('click', () => openPayslip(payslips.find(record => record.id === Number(button.dataset.editPayslip)))));
+    document.querySelectorAll('[data-delete-payslip]').forEach(button => button.addEventListener('click', () => remove('/salary-manager/payslips/' + button.dataset.deletePayslip)));
+    settingsForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const error = document.getElementById('tax-settings-error');
+        error.hidden = true;
+        try {
+            const response = await fetch('/salary-manager/tax-settings', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(settingsForm)))});
+            if (!response.ok || response.redirected) {
+                const payload = await response.json().catch(() => null);
+                throw new Error(payload && typeof payload.detail === 'string' ? payload.detail : 'Unable to save tax rates.');
+            }
+            location.reload();
+        } catch (failure) { error.textContent = failure.message; error.hidden = false; }
+    });
+    payslipForm.addEventListener('input', event => {
+        if (calculatedFields.includes(event.target.name)) changedAmounts.add(event.target.name);
+        if (['base', 'phone_benefit', 'commuter', 'line_name', 'line_amount', 'actual_withholding', 'actual_pension', 'actual_unemployment'].includes(event.target.name)) schedulePrefill();
+    });
+    payslipForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        clearTimeout(previewTimer);
+        if ((!editingPayslip || calculationDirty) && !await refreshPrefill()) return;
+        const lines = collectLines();
+        save(payslipForm, '/salary-manager/payslips' + (editingPayslip ? '/' + editingPayslip : ''), editingPayslip ? 'PUT' : 'POST', 'payslip-error', {lines, settings_revision: editingPayslip ? null : settings.revision});
+    });
+}());
+</script>
+{% endblock %}
