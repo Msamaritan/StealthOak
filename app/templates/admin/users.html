@@ -10,21 +10,25 @@
     </div>
     
     <!-- Add New User Form -->
-    <div class="add-user-section">
+    <!-- <div class="add-user-section">
         <h3>➕ Create New User</h3>
         <form method="post" action="/admin/user" class="add-user-form" id="addUserForm">
             <div class="form-row">
                 <div class="form-group">
-                    <label for="username">Username</label>
+                    <div class="label-wrap">
+                        <label for="username">Username</label>
+                        <span class="info-tooltip" tabindex="0" aria-label="Username requirements">i
+                            <span class="tooltip-text">Use 4-12 characters. Only lowercase letters and numbers are allowed.</span>
+                        </span>
+                    </div>
                     <input 
                         type="text" 
                         id="username" 
                         name="username" 
-                        placeholder="e.g., john_doe" 
+                        placeholder="e.g., john12" 
                         required
                         autocomplete="off"
                     />
-                    <small>3+ chars, lowercase, no spaces</small>
                 </div>
                 
                 <div class="form-group">
@@ -41,7 +45,12 @@
             
             <div class="form-row">
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <div class="label-wrap">
+                        <label for="password">Password</label>
+                        <span class="info-tooltip" tabindex="0" aria-label="Password requirements">i
+                            <span class="tooltip-text">Minimum 8 characters, and must include at least one uppercase letter, one lowercase letter, one number, and one special character.</span>
+                        </span>
+                    </div>
                     <input 
                         type="password" 
                         id="password" 
@@ -50,7 +59,35 @@
                         required
                         autocomplete="new-password"
                     />
-                    <small>4-72 characters</small>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="security_question">Security Question</label>
+                    <select
+                        id="security_question"
+                        name="security_question"
+                        required
+                    >
+                        <option value="">Select a security question</option>
+                        <option value="What was the name of your first school?">What was the name of your first school?</option>
+                        <option value="What is your mother's maiden name?">What is your mother's maiden name?</option>
+                        <option value="What was your childhood nickname?">What was your childhood nickname?</option>
+                        <option value="In which city were you born?">In which city were you born?</option>
+                        <option value="What is the name of your first pet?">What is the name of your first pet?</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="security_answer">Security Answer</label>
+                    <input
+                        type="password"
+                        id="security_answer"
+                        name="security_answer"
+                        placeholder="Enter answer"
+                        required
+                    />
                 </div>
             </div>
             
@@ -59,7 +96,7 @@
                 <button type="reset" class="btn btn-secondary">Clear</button>
             </div>
         </form>
-    </div>
+    </div> -->
     
     <!-- Users List -->
     <div class="users-section">
@@ -122,6 +159,15 @@
                                 title="Toggle active status"
                             >
                                 {% if user.is_active %}🚫{% else %}✓{% endif %}
+                            </button>
+                        </form>
+                        <form method="post" style="display: inline;" onsubmit="return confirm('Delete user {{ user.username }} and all associated records? This action cannot be undone.');">
+                            <button
+                                formaction="/admin/user/{{ user.id }}/delete"
+                                class="btn-action btn-delete"
+                                title="Delete user and all data"
+                            >
+                                🗑
                             </button>
                         </form>
                         {% else %}
@@ -217,10 +263,78 @@
     transition: border-color 0.2s;
 }
 
+.form-group select {
+    padding: 0.7rem;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    transition: border-color 0.2s;
+}
+
 .form-group input:focus {
     outline: none;
     border-color: var(--accent-primary);
     box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.1);
+}
+
+.form-group select:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.1);
+}
+
+.label-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.5rem;
+}
+
+.label-wrap label {
+    margin-bottom: 0;
+}
+
+.info-tooltip {
+    position: relative;
+    display: inline-flex;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: help;
+    background: rgba(33, 150, 243, 0.12);
+    color: var(--accent-primary);
+}
+
+.info-tooltip .tooltip-text {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.15s;
+    position: absolute;
+    z-index: 20;
+    left: 50%;
+    transform: translateX(-50%);
+    top: calc(100% + 6px);
+    width: 260px;
+    background: #111827;
+    color: #ffffff;
+    font-size: 0.77rem;
+    font-weight: 500;
+    line-height: 1.35;
+    border-radius: 6px;
+    padding: 0.5rem 0.6rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+
+.info-tooltip:hover .tooltip-text,
+.info-tooltip:focus .tooltip-text {
+    visibility: visible;
+    opacity: 1;
 }
 
 .form-group small {
@@ -421,6 +535,11 @@
 .btn-activate:hover {
     background: rgba(76, 175, 80, 0.1);
     border-color: #4caf50;
+}
+
+.btn-delete:hover {
+    background: rgba(244, 67, 54, 0.12);
+    border-color: #f44336;
 }
 
 .text-muted {

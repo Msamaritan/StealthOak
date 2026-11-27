@@ -3,6 +3,7 @@
 # ============================================
 
 from datetime import date
+import math
 from typing import Dict, List
 
 from fastapi import APIRouter, Depends, Request
@@ -44,7 +45,7 @@ async def _get_or_create_ppf(db: AsyncSession, user_id: int) -> PPFBalance:
     )
     ppf = result.scalar_one_or_none()
     if ppf is None:
-        ppf = PPFBalance(name="Primary PPF", user_id=user_id)
+        ppf = PPFBalance(name="Primary PPF", user_id=user_id, transactions=[])
         db.add(ppf)
         await db.flush()
     return ppf
@@ -171,10 +172,13 @@ async def add_ppf_transaction(
     amount = 0.0
     try:
         amount = float(amount_raw)
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             errors.append("Amount must be greater than 0")
     except (ValueError, TypeError):
         errors.append("Invalid amount")
+
+    if note and len(note) > 200:
+        errors.append("Note must be 200 characters or fewer")
 
     txn_date = None
     try:

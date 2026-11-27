@@ -50,6 +50,18 @@ class User(Base):
         comment="bcrypt hash of the password — never store plain text",
     )
 
+    security_question: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        comment="User-defined security question used for password reset",
+    )
+
+    security_answer_hash: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        comment="bcrypt hash of normalized security answer",
+    )
+
     display_name: Mapped[str] = mapped_column(
         String(100),
         nullable=False,

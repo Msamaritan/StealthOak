@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Account - StealthOak</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=20260602a">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: var(--bg-primary, #f5f5f5);
+        }
+
+        .auth-card {
+            background: var(--bg-secondary, #ffffff);
+            border: 1px solid var(--border-color, #e0e0e0);
+            border-radius: 12px;
+            padding: 2rem;
+            width: 100%;
+            max-width: 520px;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            margin: 0 0 1.25rem;
+            color: var(--text-primary, #1a1a1a);
+            font-size: 1.4rem;
+        }
+
+        .message {
+            border-radius: 6px;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+
+        .message.error {
+            background: #fef2f2;
+            border: 1px solid #fca5a5;
+            color: #991b1b;
+        }
+
+        .message.success {
+            background: #ecfdf3;
+            border: 1px solid #86efac;
+            color: #166534;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.9rem;
+        }
+
+        @media (max-width: 640px) {
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .form-group {
+            margin-bottom: 0.9rem;
+        }
+
+        .full {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 0.35rem;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-primary, #1a1a1a);
+        }
+
+        input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.62rem 0.7rem;
+            border: 1px solid var(--border-color, #d1d5db);
+            border-radius: 6px;
+            font-size: 0.94rem;
+            background: var(--bg-primary, #fff);
+            color: var(--text-primary, #1a1a1a);
+        }
+
+        select {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.62rem 0.7rem;
+            border: 1px solid var(--border-color, #d1d5db);
+            border-radius: 6px;
+            font-size: 0.94rem;
+            background: var(--bg-primary, #fff);
+            color: var(--text-primary, #1a1a1a);
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--accent-color, #2d7d46);
+            box-shadow: 0 0 0 3px rgba(45, 125, 70, 0.12);
+        }
+
+        select:focus {
+            outline: none;
+            border-color: var(--accent-color, #2d7d46);
+            box-shadow: 0 0 0 3px rgba(45, 125, 70, 0.12);
+        }
+
+        .hint {
+            margin-top: 0.2rem;
+            font-size: 0.78rem;
+            color: var(--text-secondary, #666);
+        }
+
+        .btn {
+            width: 100%;
+            border: none;
+            border-radius: 6px;
+            padding: 0.72rem;
+            margin-top: 0.5rem;
+            background: var(--accent-color, #2d7d46);
+            color: #fff;
+            font-size: 0.97rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .links {
+            margin-top: 1rem;
+            display: flex;
+            justify-content: space-between;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+        }
+
+        .links a {
+            color: var(--accent-color, #2d7d46);
+            text-decoration: none;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .links a:hover {
+            text-decoration: underline;
+        }
+
+        .label-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .info-tooltip {
+            position: relative;
+            display: inline-flex;
+            width: 17px;
+            height: 17px;
+            border-radius: 50%;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: help;
+            background: #e8f1ea;
+            color: #2d7d46;
+        }
+
+        .info-tooltip .tooltip-text {
+            visibility: hidden;
+            opacity: 0;
+            transition: opacity 0.15s;
+            position: absolute;
+            z-index: 20;
+            left: 50%;
+            transform: translateX(-50%);
+            top: calc(100% + 6px);
+            width: 250px;
+            background: #111827;
+            color: #ffffff;
+            font-size: 0.77rem;
+            font-weight: 500;
+            line-height: 1.35;
+            border-radius: 6px;
+            padding: 0.5rem 0.6rem;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+        }
+
+        .info-tooltip:hover .tooltip-text,
+        .info-tooltip:focus .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <div class="auth-card">
+        <h1>Create Account</h1>
+
+        {% if error %}
+        <div class="message error">{{ error }}</div>
+        {% endif %}
+
+        {% if success %}
+        <div class="message success">{{ success }}</div>
+        {% endif %}
+
+        <form action="/create-account" method="post" novalidate>
+            <div class="form-grid">
+                <div class="form-group">
+                    <div class="label-wrap">
+                        <label for="username">Username</label>
+                        <span class="info-tooltip" tabindex="0" aria-label="Username requirements">i
+                            <span class="tooltip-text">Use 4-12 characters. Only lowercase letters and numbers are allowed.</span>
+                        </span>
+                    </div>
+                    <input id="username" name="username" value="{{ username_value or '' }}" autocomplete="username" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="display_name">Display Name</label>
+                    <input id="display_name" name="display_name" value="{{ display_name_value or '' }}" required>
+                </div>
+
+                <div class="form-group full">
+                    <label for="security_question">Security Question</label>
+                    <select id="security_question" name="security_question" required>
+                        <option value="">Select a security question</option>
+                        {% for question in security_questions %}
+                        <option value="{{ question }}" {% if security_question_value == question %}selected{% endif %}>{{ question }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="security_answer">Security Answer</label>
+                    <input id="security_answer" name="security_answer" type="password" autocomplete="off" required>
+                </div>
+
+                <div class="form-group">
+                    <div class="label-wrap">
+                        <label for="password">Password</label>
+                        <span class="info-tooltip" tabindex="0" aria-label="Password requirements">i
+                            <span class="tooltip-text">Minimum 8 characters, and must include at least one uppercase letter, one lowercase letter, one number, and one special character.</span>
+                        </span>
+                    </div>
+                    <input id="password" name="password" type="password" autocomplete="new-password" required>
+                </div>
+
+                <div class="form-group full">
+                    <label for="confirm_password">Confirm Password</label>
+                    <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required>
+                </div>
+            </div>
+
+            <button type="submit" class="btn">Create Account</button>
+        </form>
+
+        <div class="links">
+            <a href="/login">Back to Sign In</a>
+            <a href="/forgot-password">Forgot Password?</a>
+        </div>
+    </div>
+</body>
+</html>

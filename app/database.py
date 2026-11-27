@@ -3,6 +3,7 @@
 # ============================================
 
 from typing import AsyncGenerator
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -23,6 +24,7 @@ from config import settings
 engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,  # Log SQL statements when debug=True
+    hide_parameters=True,
 )
 
 
@@ -82,6 +84,14 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 # Creates all tables defined by our models.
 # Called once when the app starts.
 
+def _ensure_salary_received_date(connection) -> None:
+    inspector = inspect(connection)
+    if inspector.has_table("salary_payslips"):
+        columns = {column["name"] for column in inspector.get_columns("salary_payslips")}
+        if "received_date" not in columns:
+            connection.exec_driver_sql("ALTER TABLE salary_payslips ADD COLUMN received_date DATE")
+
+
 async def init_db() -> None:
     """
     Create all database tables.
@@ -91,6 +101,7 @@ async def init_db() -> None:
     """
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_salary_received_date)
 
 
 async def close_db() -> None:

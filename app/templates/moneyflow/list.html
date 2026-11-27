@@ -3,7 +3,7 @@
 {% block title %}Money Flow - StealthOak{% endblock %}
 
 {% block content %}
-<div class="moneyflow-container">
+<div class="moneyflow-container" data-activity-month="{{ activity_month }}">
     <!-- Header -->
     <div class="moneyflow-header">
         <h1>💸 Money Flow</h1>
@@ -102,11 +102,12 @@
                          data-invested="{{ bc.invested_amount }}"
                          data-idle="{{ bc.idle_amount }}"
                          data-destination-type="{{ bc.destination_type }}">
-                        <div class="card-date">{{ bc.date.strftime('%d %b %Y') }}</div>
+                        <div class="card-date">{{ bc.date.strftime('%d %b %Y') }}{% if bc.id in linked_broker_credit_ids %} - Linked activity{% endif %}</div>
                         <div class="card-details">
                             <span class="card-source">→ {{ bc.destination }}</span>
                             <span class="card-amount"><span class="pv">{{ bc.amount|format_currency('INR') }}</span></span>
                         </div>
+                        <div class="card-date card-funding">From {{ bc.bank_transfer.source_bank }} - {{ bc.bank_transfer.date.strftime('%d %b %Y') }}</div>
                         {% if bc.destination_type == 'savings' %}
                         <div class="card-status status-done">
                             <span>✓ Complete</span>
@@ -174,7 +175,7 @@
                          data-type="investment"
                          data-parent-id="{{ inv.broker_credit_id }}"
                          data-amount="{{ inv.amount }}">
-                        <div class="card-date">{{ inv.date.strftime('%d %b %Y') }}</div>
+                        <div class="card-date">{{ inv.date.strftime('%d %b %Y') }}{% if inv.id in linked_investment_ids %} - Linked activity{% endif %}</div>
                         <div class="card-details">
                             <span class="card-source">{{ inv.holding_name }}</span>
                             <span class="card-amount"><span class="pv">{{ inv.amount|format_currency('INR') }}</span></span>
@@ -221,10 +222,10 @@
             </div>
         </div>
         <div class="summary-idle">
-            <span class="idle-label">Idle at Bank:</span>
+            <span class="idle-label">Current Available at Bank:</span>
             <span class="idle-value"><span class="pv">{{ summary.idle_at_bank|format_currency('INR') }}</span></span>
             <span class="idle-separator">|</span>
-            <span class="idle-label">Idle at Broker:</span>
+            <span class="idle-label">Current Available at Broker:</span>
             <span class="idle-value"><span class="pv">{{ summary.idle_at_broker|format_currency('INR') }}</span></span>
         </div>
     </div>
@@ -233,7 +234,7 @@
     {% if summary.bank_idle_breakdown or summary.broker_idle_breakdown %}
     <div class="idle-breakdown-section">
         <button class="breakdown-toggle" onclick="toggleBreakdown()">
-            📊 View Idle Breakdown <span id="breakdownArrow">▼</span>
+            📊 Current Available Balance Breakdown <span id="breakdownArrow">▼</span>
         </button>
         <div id="breakdownContent" class="breakdown-content" style="display: none;">
             {% if summary.bank_idle_breakdown %}
@@ -438,7 +439,7 @@
             <input type="hidden" id="runSIPBrokerName" value="">
             <div class="form-group" id="runSIPMonthGroup">
                 <label for="runSIPMonth">SIP Month (verify and change if needed)</label>
-                <input type="month" id="runSIPMonth" value="{{ current_month }}" onchange="onRunSIPMonthChange()">
+                <input type="month" id="runSIPMonth" value="{{ activity_month }}" onchange="onRunSIPMonthChange()">
             </div>
             <div class="form-group" id="runSIPBankTransferGroup" style="display: none;">
                 <label for="runSIPBankTransfer">Bank Transfer for selected month</label>
@@ -595,10 +596,10 @@
                 <label for="brokerBankTransfer">From Bank Transfer</label>
                 <select id="brokerBankTransfer" required onchange="updateBrokerCurrencyDefaults()">
                     <option value="">Select Bank Transfer</option>
-                    {% for bt in bank_transfers %}
+                    {% for bt in summary.bank_idle_breakdown %}
                         {% if bt.idle_amount > 0 %}
-                        <option value="{{ bt.id }}" data-idle="{{ bt.idle_amount }}" data-source-bank="{{ bt.source_bank }}">
-                            {{ bt.source_bank }} - {{ bt.date.strftime('%d %b %Y') }} ({{ bt.idle_amount|format_currency('INR') }} available)
+                        <option value="{{ bt.id }}" data-idle="{{ bt.idle_amount }}" data-source-bank="{{ bt.source }}">
+                            {{ bt.source }} - {{ bt.date.strftime('%d %b %Y') }} ({{ bt.idle_amount|format_currency('INR') }} available)
                         </option>
                         {% endif %}
                     {% endfor %}
@@ -744,10 +745,10 @@
                 <label for="investmentBrokerCredit">From Broker Credit</label>
                 <select id="investmentBrokerCredit" required onchange="updateInvestmentCurrencyDefaults()">
                     <option value="">Select Broker Credit</option>
-                    {% for bc in broker_credits %}
-                        {% if bc.destination_type == 'broker' and bc.idle_amount > 0 %}
-                        <option value="{{ bc.id }}" data-idle="{{ bc.idle_amount }}" data-destination="{{ bc.destination }}">
-                            {{ bc.destination }} - {{ bc.date.strftime('%d %b %Y') }} ({{ bc.idle_amount|format_currency('INR') }} available)
+                    {% for bc in summary.broker_idle_breakdown %}
+                        {% if bc.idle_amount > 0 %}
+                        <option value="{{ bc.id }}" data-idle="{{ bc.idle_amount }}" data-destination="{{ bc.source }}">
+                            {{ bc.source }} - {{ bc.date.strftime('%d %b %Y') }} ({{ bc.idle_amount|format_currency('INR') }} available)
                         </option>
                         {% endif %}
                     {% endfor %}
@@ -757,10 +758,10 @@
                 <label for="investmentBankTransfer">From Bank Transfer</label>
                 <select id="investmentBankTransfer" onchange="updateInvestmentCurrencyDefaults()">
                     <option value="">Select Bank Transfer</option>
-                    {% for bt in bank_transfers %}
+                    {% for bt in summary.bank_idle_breakdown %}
                         {% if bt.idle_amount > 0 %}
-                        <option value="{{ bt.id }}" data-idle="{{ bt.idle_amount }}" data-source-bank="{{ bt.source_bank }}">
-                            {{ bt.source_bank }} - {{ bt.date.strftime('%d %b %Y') }} ({{ bt.idle_amount|format_currency('INR') }} idle)
+                        <option value="{{ bt.id }}" data-idle="{{ bt.idle_amount }}" data-source-bank="{{ bt.source }}">
+                            {{ bt.source }} - {{ bt.date.strftime('%d %b %Y') }} ({{ bt.idle_amount|format_currency('INR') }} idle)
                         </option>
                         {% endif %}
                     {% endfor %}
@@ -995,6 +996,10 @@
     margin-bottom: 0.5rem;
 }
 
+.card-funding {
+    overflow-wrap: anywhere;
+}
+
 .card-source {
     font-weight: 600;
     color: var(--color-text);
@@ -1130,6 +1135,7 @@
 .summary-idle {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.5rem;
     font-size: 0.9rem;
 }
@@ -1635,6 +1641,7 @@
 // Constants
 // ============================================
 const API_BASE = '/moneyflow/api';
+const DEFAULT_ACTIVITY_MONTH = document.querySelector('.moneyflow-container').dataset.activityMonth;
 const assetSearchDebounce = {
     invest: null,
     investment: null,
@@ -2446,8 +2453,8 @@ async function saveBank(event) {
         });
         
         if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || 'Failed to save');
+            const err = await res.json().catch(() => null);
+            throw new Error(err?.detail || `Failed to save bank transfer (HTTP ${res.status}).`);
         }
         
         showSuccess('Bank transfer saved');
@@ -2854,7 +2861,7 @@ function deleteSIPFromButton(button) {
 }
 
 async function openRunSIPModalFromButton(button) {
-    const presetMonth = button.dataset.brokerMonth || new Date().toISOString().slice(0, 7);
+    const presetMonth = button.dataset.brokerMonth || DEFAULT_ACTIVITY_MONTH;
     const presetCreditId = parseInt(button.dataset.brokerId);
     await openRunZerodhaSIPModal(presetMonth, presetCreditId);
 }
@@ -2865,7 +2872,7 @@ async function openRunCoinSIPModal() {
     document.getElementById('runSIPBrokerName').value = 'Coin';
     document.getElementById('runSIPBroker').textContent = 'Coin';
     document.getElementById('runSIPIdle').textContent = 'Selected Month\'s amt will be used!';
-    document.getElementById('runSIPMonth').value = new Date().toISOString().slice(0, 7);
+    document.getElementById('runSIPMonth').value = DEFAULT_ACTIVITY_MONTH;
     document.getElementById('runSIPBankTransferGroup').style.display = 'block';
     document.getElementById('runSIPBrokerCreditGroup').style.display = 'none';
     document.getElementById('runSIPExecutionDatesGroup').style.display = 'none';  // Hide for Coin aggregation
@@ -2881,7 +2888,7 @@ async function openRunZerodhaSIPModal(presetMonth = null, presetCreditId = null)
     document.getElementById('runSIPBrokerName').value = 'Zerodha';
     document.getElementById('runSIPBroker').textContent = 'Zerodha';
     document.getElementById('runSIPIdle').textContent = 'Selected Broker Credit\'s idle will be used!';
-    document.getElementById('runSIPMonth').value = presetMonth || new Date().toISOString().slice(0, 7);
+    document.getElementById('runSIPMonth').value = presetMonth || DEFAULT_ACTIVITY_MONTH;
     document.getElementById('runSIPBankTransferGroup').style.display = 'none';
     document.getElementById('runSIPBrokerCreditGroup').style.display = 'block';
     document.getElementById('runSIPExecutionDatesGroup').style.display = 'none';  // Hide for Zerodha aggregation

@@ -113,6 +113,34 @@ uvicorn run:app --reload
 ### Stopping the App
 Press `Ctrl+C` in terminal. Your data is safely stored in `stealthoak.db`.
 
+### Money Flow Regression Tests
+
+Money Flow requires login and scopes financial records, linked holdings, and SIP
+execution to the current user. Records belonging to another user return HTTP 404.
+
+Money Flow uses funding cycles: bank transfers belong to their calendar month,
+while broker credits and investments belong to the previous calendar month.
+October activity therefore appears in September, not again in October. It also
+remains visible in its original bank-transfer month: October activity funded by
+February or April transfers appears in September and in that February/April
+source view. Source-only cards are marked as linked activity. Each record appears
+once per view, and All Time totals count each record once. The month selector
+includes bank-transfer months and mapped activity cycles, including year changes.
+Transaction dates remain unchanged; SIP dialogs default to the following month's
+activity when a funding cycle is selected.
+Activity totals and counts follow the primary funding cycle, excluding source-only
+links from that source month's totals; available balances and
+their breakdowns show current remaining amounts across all of the user's records,
+not historical month-end balances. Funding dropdowns retain available older funds.
+
+Run the multi-user regression tests from the project root:
+
+```bash
+python -m unittest discover -s tests -p test_moneyflow_multiuser.py -v
+```
+
+These tests use temporary in-memory databases and do not modify your saved data.
+
 ---
 
 ## Project Structure

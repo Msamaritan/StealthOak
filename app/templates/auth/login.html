@@ -108,6 +108,25 @@
             padding: 0.6rem 0.85rem;
             margin-bottom: 1.25rem;
         }
+
+        .login-links {
+            margin-top: 1rem;
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .login-links a {
+            color: var(--accent-color, #2d7d46);
+            text-decoration: none;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .login-links a:hover {
+            text-decoration: underline;
+        }
     </style>
 </head>
 <body>
@@ -148,6 +167,11 @@
 
             <button type="submit" class="login-btn">Sign In</button>
         </form>
+
+        <div class="login-links">
+            <a href="/create-account">Create an Account</a>
+            <a href="/forgot-password">Forgot Password?</a>
+        </div>
     </div>
 </body>
 </html>

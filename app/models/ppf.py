@@ -42,6 +42,20 @@ class PPFBalance(Base):
         comment="Last modification time"
     )
 
+    _legacy_invested_amount: Mapped[float] = mapped_column(
+        "invested_amount",
+        Float,
+        nullable=False,
+        default=0.0,
+    )
+
+    _legacy_current_value: Mapped[float] = mapped_column(
+        "current_value",
+        Float,
+        nullable=False,
+        default=0.0,
+    )
+
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,

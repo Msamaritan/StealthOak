@@ -7,13 +7,13 @@ import datetime as dt
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select, func
+from sqlalchemy import and_, or_, select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.moneyflow import BankTransfer, BrokerCredit, MoneyFlowInvestment, ActiveSIP
-from app.models import User
+from app.models import Holding, Portfolio, User
 from app.routers.auth import get_current_user
 from app.services.price_fetcher import price_fetcher
 from app.schemas.moneyflow import (
@@ -39,7 +39,11 @@ from app.schemas.moneyflow import (
     RunSIPsResponse,
 )
 
-router = APIRouter(prefix="/moneyflow", tags=["Money Flow"])
+router = APIRouter(
+    prefix="/moneyflow",
+    tags=["Money Flow"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 # ============================================
@@ -64,6 +68,10 @@ WEEKDAY_NAMES = {
     5: "Saturday",
     6: "Sunday",
 }
+
+
+def _next_month_start(month_start: dt.date) -> dt.date:
+    return dt.date(month_start.year + month_start.month // 12, month_start.month % 12 + 1, 1)
 
 
 def _adjust_for_weekend(date: dt.date) -> dt.date:
@@ -125,16 +133,19 @@ async def _existing_sip_allocated_holdings(
     session: AsyncSession,
     broker_name: str,
     execution_date: dt.date,
+    user_id: int,
 ) -> set[str]:
     """
-    Return holding names that already have SIP-generated allocations for a broker/date.
+    Return holding names with SIP-generated allocations for a user's broker/date.
     This checks only auto SIP notes, so manual investments are not blocked.
     """
     result = await session.execute(
         select(func.distinct(MoneyFlowInvestment.holding_name))
         .select_from(MoneyFlowInvestment)
         .join(BrokerCredit, MoneyFlowInvestment.broker_credit_id == BrokerCredit.id)
+        .join(BrokerCredit.bank_transfer)
         .where(
+            BankTransfer.user_id == user_id,
             MoneyFlowInvestment.date == execution_date,
             func.lower(BrokerCredit.destination) == broker_name.lower(),
             BrokerCredit.destination_type == "broker",
@@ -147,6 +158,15 @@ async def _existing_sip_allocated_holdings(
 # ============================================
 # HTML Routes
 # ============================================
+
+async def _validate_holding_owner(session: AsyncSession, holding_id: int, user_id: int) -> None:
+    result = await session.execute(
+        select(Holding.id)
+        .join(Portfolio, Holding.portfolio_id == Portfolio.id)
+        .where(Holding.id == holding_id, Portfolio.user_id == user_id)
+    )
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Holding not found")
 
 @router.get("", response_class=HTMLResponse)
 async def moneyflow_page(
@@ -166,13 +186,12 @@ async def moneyflow_page(
         try:
             year, mon = map(int, month.split("-"))
             date_filter_start = dt.date(year, mon, 1)
-            # Last day of month
-            if mon == 12:
-                date_filter_end = dt.date(year + 1, 1, 1)
-            else:
-                date_filter_end = dt.date(year, mon + 1, 1)
+            date_filter_end = _next_month_start(date_filter_start)
         except ValueError:
             pass  # Invalid format, ignore filter
+
+    cycle_start = date_filter_end
+    cycle_end = _next_month_start(cycle_start) if cycle_start else None
 
     # Fetch bank transfers with related data
     bank_query = (
@@ -194,80 +213,66 @@ async def moneyflow_page(
     result = await session.execute(bank_query)
     bank_transfers = result.scalars().all()
 
-    # Get filtered bank IDs for broker query
-    filtered_bank_ids = [bt.id for bt in bank_transfers]
-
-    # Fetch broker credits linked to filtered bank transfers
-    if filtered_bank_ids:
-        broker_query = (
-            select(BrokerCredit)
-            .options(selectinload(BrokerCredit.investments))
-            .where(
-                BrokerCredit.bank_transfer_id.in_(filtered_bank_ids),
-                BrokerCredit.user_id == current_user.id
+    broker_query = (
+        select(BrokerCredit)
+        .options(
+            selectinload(BrokerCredit.investments),
+            selectinload(BrokerCredit.bank_transfer)
+        )
+        .join(BrokerCredit.bank_transfer)
+        .where(BankTransfer.user_id == current_user.id)
+        .order_by(BrokerCredit.date.desc())
+    )
+    if date_filter_start and date_filter_end:
+        broker_query = broker_query.where(
+            or_(
+                and_(BrokerCredit.date >= cycle_start, BrokerCredit.date < cycle_end),
+                BrokerCredit.bank_transfer_id.in_([bt.id for bt in bank_transfers]),
             )
-            .order_by(BrokerCredit.date.desc())
-        )
-    elif date_filter_start and date_filter_end:
-        # Month filter active but no bank transfers found
-        broker_query = (
-            select(BrokerCredit)
-            .where(BrokerCredit.id == -1)  # Return nothing
-        )
-    else:
-        # No filter - get all
-        broker_query = (
-            select(BrokerCredit)
-            .options(selectinload(BrokerCredit.investments))
-            .where(BrokerCredit.user_id == current_user.id)
-            .order_by(BrokerCredit.date.desc())
         )
     
     result = await session.execute(broker_query)
     broker_credits = result.scalars().all()
 
-    # Get filtered broker IDs for investment query
-    filtered_broker_ids = [bc.id for bc in broker_credits]
-
-    # Fetch investments linked to filtered broker credits
-    if filtered_broker_ids:
-        investment_query = (
-            select(MoneyFlowInvestment)
-            .where(
-                MoneyFlowInvestment.broker_credit_id.in_(filtered_broker_ids),
-                MoneyFlowInvestment.user_id == current_user.id
+    investment_query = (
+        select(MoneyFlowInvestment)
+        .join(MoneyFlowInvestment.broker_credit)
+        .join(BrokerCredit.bank_transfer)
+        .where(BankTransfer.user_id == current_user.id)
+        .order_by(MoneyFlowInvestment.date.desc())
+    )
+    if date_filter_start and date_filter_end:
+        investment_query = investment_query.where(
+            or_(
+                and_(
+                    MoneyFlowInvestment.date >= cycle_start,
+                    MoneyFlowInvestment.date < cycle_end,
+                ),
+                and_(BankTransfer.date >= date_filter_start, BankTransfer.date < date_filter_end),
             )
-            .order_by(MoneyFlowInvestment.date.desc())
-        )
-    elif date_filter_start and date_filter_end:
-        # Month filter active but no broker credits found
-        investment_query = (
-            select(MoneyFlowInvestment)
-            .where(MoneyFlowInvestment.id == -1)  # Return nothing
-        )
-    else:
-        # No filter - get all
-        investment_query = (
-            select(MoneyFlowInvestment)
-            .where(MoneyFlowInvestment.user_id == current_user.id)
-            .order_by(MoneyFlowInvestment.date.desc())
         )
     
     result = await session.execute(investment_query)
     investments = result.scalars().all()
 
-    # Calculate summary WITH the same filters
     summary = await _calculate_summary(session, current_user.id, date_filter_start, date_filter_end)
 
     # Get available months for filter dropdown
-    months_query = (
-        select(
-            func.strftime('%Y-%m', BankTransfer.date).label('month')
-        )
+    activity_months = (
+        select(func.strftime('%Y-%m', BankTransfer.date).label('month'))
         .where(BankTransfer.user_id == current_user.id)
-        .distinct()
-        .order_by(func.strftime('%Y-%m', BankTransfer.date).desc())
+        .union(
+            select(func.strftime('%Y-%m', BrokerCredit.date, 'start of month', '-1 month').label('month'))
+            .join(BrokerCredit.bank_transfer)
+            .where(BankTransfer.user_id == current_user.id),
+            select(func.strftime('%Y-%m', MoneyFlowInvestment.date, 'start of month', '-1 month').label('month'))
+            .join(MoneyFlowInvestment.broker_credit)
+            .join(BrokerCredit.bank_transfer)
+            .where(BankTransfer.user_id == current_user.id),
+        )
+        .subquery()
     )
+    months_query = select(activity_months.c.month).order_by(activity_months.c.month.desc())
     result = await session.execute(months_query)
     available_months = [row[0] for row in result.fetchall()]
 
@@ -300,9 +305,18 @@ async def moneyflow_page(
         "bank_transfers": bank_transfers,
         "broker_credits": broker_credits,
         "investments": investments,
+        "linked_broker_credit_ids": {
+            bc.id for bc in broker_credits
+            if cycle_start and cycle_end and not cycle_start <= bc.date < cycle_end
+        },
+        "linked_investment_ids": {
+            inv.id for inv in investments
+            if cycle_start and cycle_end and not cycle_start <= inv.date < cycle_end
+        },
         "summary": summary,
         "available_months": available_months,
         "selected_month": month,
+        "activity_month": cycle_start.strftime("%Y-%m") if cycle_start else today.strftime("%Y-%m"),
         "banks": ["SBI", "S-Pankki", "ICICI"],  # Configurable later
         "brokers": ["Zerodha", "IBKR", "Kite", "Coin"],
         "savings": ["PPF", "NPS"],
@@ -324,10 +338,15 @@ async def moneyflow_page(
 @router.get("/api/sips", response_model=list[ActiveSIPResponse])
 async def list_active_sips(
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     broker_name: Optional[str] = Query(default=None),
     active_only: bool = Query(default=True)
 ):
-    query = select(ActiveSIP).order_by(ActiveSIP.broker_name.asc(), ActiveSIP.holding_name.asc())
+    query = (
+        select(ActiveSIP)
+        .where(ActiveSIP.user_id == current_user.id)
+        .order_by(ActiveSIP.broker_name.asc(), ActiveSIP.holding_name.asc())
+    )
     if active_only:
         query = query.where(ActiveSIP.is_active == True)
     if broker_name:
@@ -340,7 +359,8 @@ async def list_active_sips(
 @router.post("/api/sips", response_model=ActiveSIPResponse)
 async def create_active_sip(
     data: ActiveSIPCreate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     if data.frequency == "weekly" and not data.weekday:
         raise HTTPException(status_code=400, detail="weekday is required for weekly SIP")
@@ -363,6 +383,7 @@ async def create_active_sip(
         amount=data.amount,
         notes=data.notes,
         is_active=True,
+        user_id=current_user.id,
     )
     session.add(sip)
     await session.commit()
@@ -374,9 +395,12 @@ async def create_active_sip(
 async def update_active_sip(
     sip_id: int,
     data: ActiveSIPUpdate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    result = await session.execute(select(ActiveSIP).where(ActiveSIP.id == sip_id))
+    result = await session.execute(
+        select(ActiveSIP).where(ActiveSIP.id == sip_id, ActiveSIP.user_id == current_user.id)
+    )
     sip = result.scalar_one_or_none()
     if not sip:
         raise HTTPException(status_code=404, detail="SIP not found")
@@ -426,9 +450,12 @@ async def update_active_sip(
 @router.delete("/api/sips/{sip_id}")
 async def delete_active_sip(
     sip_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    result = await session.execute(select(ActiveSIP).where(ActiveSIP.id == sip_id))
+    result = await session.execute(
+        select(ActiveSIP).where(ActiveSIP.id == sip_id, ActiveSIP.user_id == current_user.id)
+    )
     sip = result.scalar_one_or_none()
     if not sip:
         raise HTTPException(status_code=404, detail="SIP not found")
@@ -442,18 +469,22 @@ async def delete_active_sip(
 async def list_due_sips(
     broker_name: str,
     execution_date: dt.date,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await session.execute(
         select(ActiveSIP)
         .where(
+            ActiveSIP.user_id == current_user.id,
             ActiveSIP.is_active == True,
             func.lower(ActiveSIP.broker_name) == broker_name.lower()
         )
         .order_by(ActiveSIP.holding_name.asc())
     )
     sips = result.scalars().all()
-    existing_holdings = await _existing_sip_allocated_holdings(session, broker_name, execution_date)
+    existing_holdings = await _existing_sip_allocated_holdings(
+        session, broker_name, execution_date, current_user.id
+    )
     return [
         sip
         for sip in sips
@@ -464,12 +495,16 @@ async def list_due_sips(
 @router.post("/api/sips/run", response_model=RunSIPsResponse)
 async def run_due_sips(
     data: RunSIPsRequest,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await session.execute(
         select(BrokerCredit)
         .options(selectinload(BrokerCredit.investments))
-        .where(BrokerCredit.id == data.broker_credit_id)
+        .where(
+            BrokerCredit.id == data.broker_credit_id,
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
     )
     broker_credit = result.scalar_one_or_none()
     if not broker_credit:
@@ -482,6 +517,7 @@ async def run_due_sips(
     result = await session.execute(
         select(ActiveSIP)
         .where(
+            ActiveSIP.user_id == current_user.id,
             ActiveSIP.is_active == True,
             func.lower(ActiveSIP.broker_name) == broker_credit.destination.lower()
         )
@@ -493,6 +529,7 @@ async def run_due_sips(
         session,
         broker_credit.destination,
         data.execution_date,
+        current_user.id,
     )
 
     remaining = broker_credit.idle_amount
@@ -537,7 +574,8 @@ async def run_due_sips(
 @router.post("/api/sips/run-coin", response_model=RunSIPsResponse)
 async def run_coin_sips(
     data: RunCoinSIPsRequest,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     try:
         year, month = map(int, data.sip_month.split("-"))
@@ -550,7 +588,7 @@ async def run_coin_sips(
     result = await session.execute(
         select(BankTransfer)
         .options(selectinload(BankTransfer.broker_credits).selectinload(BrokerCredit.investments))
-        .where(BankTransfer.id == data.bank_transfer_id)
+        .where(BankTransfer.id == data.bank_transfer_id, BankTransfer.user_id == current_user.id)
     )
     bank_transfer = result.scalar_one_or_none()
     if not bank_transfer:
@@ -567,7 +605,9 @@ async def run_coin_sips(
         select(func.count(MoneyFlowInvestment.id))
         .select_from(MoneyFlowInvestment)
         .join(BrokerCredit, MoneyFlowInvestment.broker_credit_id == BrokerCredit.id)
+        .join(BrokerCredit.bank_transfer)
         .where(
+            BankTransfer.user_id == current_user.id,
             MoneyFlowInvestment.date >= month_start,
             MoneyFlowInvestment.date < month_end,
             func.lower(BrokerCredit.destination) == "coin",
@@ -586,6 +626,7 @@ async def run_coin_sips(
     result = await session.execute(
         select(ActiveSIP)
         .where(
+            ActiveSIP.user_id == current_user.id,
             ActiveSIP.is_active == True,
             func.lower(ActiveSIP.broker_name) == "coin"
         )
@@ -693,7 +734,8 @@ async def run_coin_sips(
 @router.post("/api/sips/run-zerodha", response_model=RunSIPsResponse)
 async def run_zerodha_sips(
     data: RunZerodhaSIPsRequest,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Run Zerodha SIPs for a month - aggregates all due SIPs into one transaction per fund."""
     try:
@@ -707,7 +749,10 @@ async def run_zerodha_sips(
     result = await session.execute(
         select(BrokerCredit)
         .options(selectinload(BrokerCredit.investments))
-        .where(BrokerCredit.id == data.broker_credit_id)
+        .where(
+            BrokerCredit.id == data.broker_credit_id,
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
     )
     broker_credit = result.scalar_one_or_none()
     if not broker_credit:
@@ -741,6 +786,7 @@ async def run_zerodha_sips(
     result = await session.execute(
         select(ActiveSIP)
         .where(
+            ActiveSIP.user_id == current_user.id,
             ActiveSIP.is_active == True,
             func.lower(ActiveSIP.broker_name) == "zerodha"
         )
@@ -839,14 +885,16 @@ async def run_zerodha_sips(
 @router.post("/api/bank-transfers", response_model=BankTransferResponse)
 async def create_bank_transfer(
     data: BankTransferCreate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Create a new bank transfer"""
     transfer = BankTransfer(
         date=data.date,
         amount=data.amount,
         source_bank=data.source_bank,
-        notes=data.notes
+        notes=data.notes,
+        user_id=current_user.id
     )
     session.add(transfer)
     await session.commit()
@@ -867,6 +915,7 @@ async def create_bank_transfer(
 @router.get("/api/bank-transfers", response_model=list[BankTransferResponse])
 async def list_bank_transfers(
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     with_idle_only: bool = Query(default=False, description="Only show transfers with idle amount"),
     month: Optional[str] = Query(default=None, description="Filter by month: YYYY-MM"),
     include_previous_months: bool = Query(default=False, description="When month is provided, include all transfers before that month's end")
@@ -875,6 +924,7 @@ async def list_bank_transfers(
     query = (
         select(BankTransfer)
         .options(selectinload(BankTransfer.broker_credits))
+        .where(BankTransfer.user_id == current_user.id)
         .order_by(BankTransfer.date.desc())
     )
 
@@ -915,13 +965,14 @@ async def list_bank_transfers(
 @router.get("/api/bank-transfers/{transfer_id}", response_model=BankTransferResponse)
 async def get_bank_transfer(
     transfer_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Get a specific bank transfer"""
     query = (
         select(BankTransfer)
         .options(selectinload(BankTransfer.broker_credits))
-        .where(BankTransfer.id == transfer_id)
+        .where(BankTransfer.id == transfer_id, BankTransfer.user_id == current_user.id)
     )
     result = await session.execute(query)
     transfer = result.scalar_one_or_none()
@@ -945,13 +996,14 @@ async def get_bank_transfer(
 async def update_bank_transfer(
     transfer_id: int,
     data: BankTransferUpdate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Update a bank transfer"""
     query = (
         select(BankTransfer)
         .options(selectinload(BankTransfer.broker_credits))
-        .where(BankTransfer.id == transfer_id)
+        .where(BankTransfer.id == transfer_id, BankTransfer.user_id == current_user.id)
     )
     result = await session.execute(query)
     transfer = result.scalar_one_or_none()
@@ -993,10 +1045,13 @@ async def update_bank_transfer(
 @router.delete("/api/bank-transfers/{transfer_id}")
 async def delete_bank_transfer(
     transfer_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Delete a bank transfer (cascades to broker credits and investments)"""
-    query = select(BankTransfer).where(BankTransfer.id == transfer_id)
+    query = select(BankTransfer).where(
+        BankTransfer.id == transfer_id, BankTransfer.user_id == current_user.id
+    )
     result = await session.execute(query)
     transfer = result.scalar_one_or_none()
 
@@ -1016,14 +1071,15 @@ async def delete_bank_transfer(
 @router.post("/api/broker-credits", response_model=BrokerCreditResponse)
 async def create_broker_credit(
     data: BrokerCreditCreate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Create a new broker credit (allocate from bank transfer)"""
     # Validate bank transfer exists and has enough idle amount
     query = (
         select(BankTransfer)
         .options(selectinload(BankTransfer.broker_credits))
-        .where(BankTransfer.id == data.bank_transfer_id)
+        .where(BankTransfer.id == data.bank_transfer_id, BankTransfer.user_id == current_user.id)
     )
     result = await session.execute(query)
     bank_transfer = result.scalar_one_or_none()
@@ -1069,6 +1125,7 @@ async def create_broker_credit(
 @router.get("/api/broker-credits", response_model=list[BrokerCreditResponse])
 async def list_broker_credits(
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     with_idle_only: bool = Query(default=False, description="Only show credits with idle amount"),
     destination_type: Optional[str] = Query(default=None, description="Filter by type: broker or savings"),
     month: Optional[str] = Query(default=None, description="Filter by month (YYYY-MM format)"),
@@ -1082,6 +1139,7 @@ async def list_broker_credits(
             selectinload(BrokerCredit.investments),
             selectinload(BrokerCredit.bank_transfer)
         )
+        .where(BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id))
         .order_by(BrokerCredit.date.desc())
     )
     
@@ -1133,7 +1191,8 @@ async def list_broker_credits(
 @router.get("/api/broker-credits/{credit_id}", response_model=BrokerCreditResponse)
 async def get_broker_credit(
     credit_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Get a specific broker credit"""
     query = (
@@ -1142,7 +1201,10 @@ async def get_broker_credit(
             selectinload(BrokerCredit.investments),
             selectinload(BrokerCredit.bank_transfer)
         )
-        .where(BrokerCredit.id == credit_id)
+        .where(
+            BrokerCredit.id == credit_id,
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
     )
     result = await session.execute(query)
     credit = result.scalar_one_or_none()
@@ -1171,7 +1233,8 @@ async def get_broker_credit(
 async def update_broker_credit(
     credit_id: int,
     data: BrokerCreditUpdate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Update a broker credit"""
     query = (
@@ -1180,7 +1243,10 @@ async def update_broker_credit(
             selectinload(BrokerCredit.investments),
             selectinload(BrokerCredit.bank_transfer)
         )
-        .where(BrokerCredit.id == credit_id)
+        .where(
+            BrokerCredit.id == credit_id,
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
     )
     result = await session.execute(query)
     credit = result.scalar_one_or_none()
@@ -1228,7 +1294,8 @@ async def update_broker_credit(
 @router.delete("/api/broker-credits/{credit_id}")
 async def delete_broker_credit(
     credit_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Delete a broker credit (cascades to investments).
@@ -1238,7 +1305,10 @@ async def delete_broker_credit(
     query = (
         select(BrokerCredit)
         .options(selectinload(BrokerCredit.investments))
-        .where(BrokerCredit.id == credit_id)
+        .where(
+            BrokerCredit.id == credit_id,
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
     )
     result = await session.execute(query)
     credit = result.scalar_one_or_none()
@@ -1257,6 +1327,7 @@ async def delete_broker_credit(
             # Find all SIPs that match this broker and holding names
             result = await session.execute(
                 select(ActiveSIP).where(
+                    ActiveSIP.user_id == current_user.id,
                     func.lower(ActiveSIP.broker_name) == credit.destination.lower(),
                     ActiveSIP.holding_name.in_(holding_names_in_credit)
                 )
@@ -1389,16 +1460,22 @@ async def get_historical_asset_price(
 @router.post("/api/investments", response_model=MoneyFlowInvestmentResponse)
 async def create_investment(
     data: MoneyFlowInvestmentCreate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Create a new investment from broker credit or direct bank transfer (PPF)."""
+    if data.holding_id is not None:
+        await _validate_holding_owner(session, data.holding_id, current_user.id)
     broker_credit = None
 
     if data.broker_credit_id:
         query = (
             select(BrokerCredit)
             .options(selectinload(BrokerCredit.investments))
-            .where(BrokerCredit.id == data.broker_credit_id)
+            .where(
+                BrokerCredit.id == data.broker_credit_id,
+                BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+            )
         )
         result = await session.execute(query)
         broker_credit = result.scalar_one_or_none()
@@ -1421,7 +1498,7 @@ async def create_investment(
         transfer_query = (
             select(BankTransfer)
             .options(selectinload(BankTransfer.broker_credits))
-            .where(BankTransfer.id == data.bank_transfer_id)
+            .where(BankTransfer.id == data.bank_transfer_id, BankTransfer.user_id == current_user.id)
         )
         result = await session.execute(transfer_query)
         bank_transfer = result.scalar_one_or_none()
@@ -1480,12 +1557,16 @@ async def create_investment(
 
 @router.get("/api/investments", response_model=list[MoneyFlowInvestmentResponse])
 async def list_investments(
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """List all investments"""
     query = (
         select(MoneyFlowInvestment)
         .options(selectinload(MoneyFlowInvestment.broker_credit))
+        .where(MoneyFlowInvestment.broker_credit.has(
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        ))
         .order_by(MoneyFlowInvestment.date.desc())
     )
     result = await session.execute(query)
@@ -1511,13 +1592,19 @@ async def list_investments(
 @router.get("/api/investments/{investment_id}", response_model=MoneyFlowInvestmentResponse)
 async def get_investment(
     investment_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Get a specific investment"""
     query = (
         select(MoneyFlowInvestment)
         .options(selectinload(MoneyFlowInvestment.broker_credit))
-        .where(MoneyFlowInvestment.id == investment_id)
+        .where(
+            MoneyFlowInvestment.id == investment_id,
+            MoneyFlowInvestment.broker_credit.has(
+                BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+            )
+        )
     )
     result = await session.execute(query)
     investment = result.scalar_one_or_none()
@@ -1543,19 +1630,28 @@ async def get_investment(
 async def update_investment(
     investment_id: int,
     data: MoneyFlowInvestmentUpdate,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Update an investment"""
     query = (
         select(MoneyFlowInvestment)
         .options(selectinload(MoneyFlowInvestment.broker_credit))
-        .where(MoneyFlowInvestment.id == investment_id)
+        .where(
+            MoneyFlowInvestment.id == investment_id,
+            MoneyFlowInvestment.broker_credit.has(
+                BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+            )
+        )
     )
     result = await session.execute(query)
     investment = result.scalar_one_or_none()
 
     if not investment:
         raise HTTPException(status_code=404, detail="Investment not found")
+
+    if data.holding_id is not None:
+        await _validate_holding_owner(session, data.holding_id, current_user.id)
 
     if data.date is not None:
         investment.date = data.date
@@ -1588,10 +1684,16 @@ async def update_investment(
 @router.delete("/api/investments/{investment_id}")
 async def delete_investment(
     investment_id: int,
-    session: AsyncSession = Depends(get_db)
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Delete an investment"""
-    query = select(MoneyFlowInvestment).where(MoneyFlowInvestment.id == investment_id)
+    query = select(MoneyFlowInvestment).where(
+        MoneyFlowInvestment.id == investment_id,
+        MoneyFlowInvestment.broker_credit.has(
+            BrokerCredit.bank_transfer.has(BankTransfer.user_id == current_user.id)
+        )
+    )
     result = await session.execute(query)
     investment = result.scalar_one_or_none()
 
@@ -1611,6 +1713,7 @@ async def delete_investment(
 @router.get("/api/summary", response_model=MoneyFlowSummary)
 async def get_summary(
     session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     month: Optional[str] = Query(default=None, description="Filter by month: YYYY-MM")
 ):
     """Get money flow summary statistics"""
@@ -1621,17 +1724,14 @@ async def get_summary(
         try:
             year, mon = map(int, month.split("-"))
             date_start = dt.date(year, mon, 1)
-            if mon == 12:
-                date_end = dt.date(year + 1, 1, 1)
-            else:
-                date_end = dt.date(year, mon + 1, 1)
+            date_end = _next_month_start(date_start)
         except ValueError:
             pass  # Invalid month format, ignore filter
-    return await _calculate_summary(session, date_start, date_end)
+    return await _calculate_summary(session, current_user.id, date_start, date_end)
 
 
 async def _calculate_summary(session: AsyncSession, user_id: int, date_start: dt.date = None, date_end: dt.date = None) -> MoneyFlowSummary:
-    """Helper function to calculate summary statistics with optional date filtering"""
+    """Calculate funding-cycle activity and current balances across all owned records."""
     
     # Fetch all data with relationships
     bank_query = (
@@ -1640,48 +1740,44 @@ async def _calculate_summary(session: AsyncSession, user_id: int, date_start: dt
         .where(BankTransfer.user_id == user_id)
     )
 
-    if date_start and date_end:
-        bank_query = bank_query.where(
-            BankTransfer.date >= date_start,
-            BankTransfer.date < date_end
-        )
-
     result = await session.execute(bank_query)
     bank_transfers = result.scalars().all()
-
-    # Get broker credit IDs from filtered bank transfers
-    filter_bank_ids = [bt.id for bt in bank_transfers]
 
     broker_query = (
         select(BrokerCredit)
         .options(selectinload(BrokerCredit.investments))
-        .where(BrokerCredit.user_id == user_id)
+        .join(BrokerCredit.bank_transfer)
+        .where(BankTransfer.user_id == user_id)
     )
-    if filter_bank_ids:
-        broker_query = broker_query.where(BrokerCredit.bank_transfer_id.in_(filter_bank_ids))
-    elif date_start and date_end:
-        # If no bank transfers in date range, return empty
-        broker_query = broker_query.where(BrokerCredit.id == -1)  # No results
-
     result = await session.execute(broker_query)
     broker_credits = result.scalars().all()
 
-    # Get investment IDs from filtered broker credits
-    filter_broker_ids = [bc.id for bc in broker_credits]
+    period_bank_transfers = bank_transfers
+    period_broker_credits = broker_credits
+    cycle_start = date_end
+    cycle_end = _next_month_start(cycle_start) if cycle_start else None
+    if date_start and date_end:
+        period_bank_transfers = [bt for bt in bank_transfers if date_start <= bt.date < date_end]
+        period_broker_credits = [bc for bc in broker_credits if cycle_start <= bc.date < cycle_end]
 
-    investment_query = select(MoneyFlowInvestment).where(MoneyFlowInvestment.user_id == user_id)
-    if filter_broker_ids:
-        investment_query = investment_query.where(MoneyFlowInvestment.broker_credit_id.in_(filter_broker_ids))
-    elif date_start and date_end:
-        # If no broker credits in date range, return empty
-        investment_query = investment_query.where(MoneyFlowInvestment.id == -1)  # No results
+    investment_query = (
+        select(MoneyFlowInvestment)
+        .join(MoneyFlowInvestment.broker_credit)
+        .join(BrokerCredit.bank_transfer)
+        .where(BankTransfer.user_id == user_id)
+    )
+    if date_start and date_end:
+        investment_query = investment_query.where(
+            MoneyFlowInvestment.date >= cycle_start,
+            MoneyFlowInvestment.date < cycle_end
+        )
 
     result = await session.execute(investment_query)
     investments = result.scalars().all()
 
     # Calculate totals
-    total_bank = sum(bt.amount for bt in bank_transfers)
-    total_broker = sum(bc.amount for bc in broker_credits if bc.destination_type == "broker")
+    total_bank = sum(bt.amount for bt in period_bank_transfers)
+    total_broker = sum(bc.amount for bc in period_broker_credits if bc.destination_type == "broker")
     total_invested = sum(inv.amount for inv in investments)
 
     # Calculate idle amounts
@@ -1721,7 +1817,7 @@ async def _calculate_summary(session: AsyncSession, user_id: int, date_start: dt
         idle_at_broker=idle_at_broker,
         bank_idle_breakdown=bank_idle_breakdown,
         broker_idle_breakdown=broker_idle_breakdown,
-        bank_transfer_count=len(bank_transfers),
-        broker_credit_count=len(broker_credits),
+        bank_transfer_count=len(period_bank_transfers),
+        broker_credit_count=len(period_broker_credits),
         investment_count=len(investments)
     )
