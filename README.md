@@ -720,6 +720,15 @@ To reset: delete the file and restart the app.
 - **Phase 0:** Fetch on every page load (parallel calls)
 - **Phase 1+:** Cache for 15 min + manual refresh button
 
+### Salary Manager
+
+- **Salary account:** On first use, the ledger reuses an eligible S-Pankki account or creates one. Users can select another non-jar EUR account with two decimal places. Previously unassigned payslips are assigned during initial setup; changing the account later affects new payslips only. A received date is required when saving a payslip. Existing undated payslips do not contribute to balances until dated.
+- **Monthly figures and balances:** The bold amount on the current salary account is the selected calendar month's inflows minus outflows. Other accounts and jars show monthly inflows, and recipients show monthly received amounts. These figures use transaction dates (and payslip received dates), not the activity's salary-month assignment. The smaller account balance and recipient total are cumulative as of today. Balance edits create dated adjustments, which affect balances but not monthly inflows; stale balance edits are rejected.
+- **Allocation summary:** The summary below Monthly Activity traces payslips and activities assigned to the selected salary month, rather than representing today's balance. It shows net salary, nonzero allocations to other accounts, jars, recipients and expenses, and the amount remaining in salary accounts. Internal allocations are not necessarily spending. Missing assignments or insufficient traced funds are flagged; edit the activity's salary month, mark it as not salary-funded, or split it into separate activities. Other income and balance adjustments are excluded. Future-dated assigned activities are included, same-day ordering is inferred, and EUR attribution for mixed foreign-currency funds is estimated proportionally.
+- **History and interaction:** Account and recipient history dialogs show dated activity and end-of-day trends; future activity is excluded from current totals and charts. Hovering over or focusing an activity highlights its source account. Privacy mode hides monetary values and history charts.
+
+The ledger API and calculations live in [`app/routers/salary_ledger.py`](app/routers/salary_ledger.py), [`app/services/salary_ledger.py`](app/services/salary_ledger.py), and [`app/services/salary_allocation.py`](app/services/salary_allocation.py). The UI uses [`app/templates/salary.html`](app/templates/salary.html), [`app/templates/salary_ledger.html`](app/templates/salary_ledger.html), and [`app/static/js/salary_ledger.js`](app/static/js/salary_ledger.js). Add selectable currencies and symbols to `SALARY_CURRENCIES` in the ledger service.
+
 ### Adding New Features
 1. Create model in `app/models/`
 2. Create schema in `app/schemas/`
@@ -736,4 +745,4 @@ Personal project. Not for distribution.
 
 ---
 
-*Last updated: 2026-03-22*
+*Last updated: 2026-11-27*
