@@ -1,0 +1,58 @@
+.ledger-content { border-top: 0; }
+.ledger-list { display: grid; }
+.ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; gap: .75rem; align-items: center; padding: .8rem .25rem; border-bottom: 1px solid var(--color-border); }
+#ledger-accounts .ledger-list { gap: .35rem; }
+.ledger-account { padding: .8rem .65rem; border: 0; border-radius: var(--radius-md); background: var(--color-surface); }
+.ledger-linked-highlight { box-shadow: 0 0 0 2px #e6a700; }
+.ledger-activity-source:focus-visible { outline: 2px solid #e6a700; outline-offset: 2px; }
+[data-theme="dark"] .ledger-linked-highlight { box-shadow: 0 0 0 2px #61afef; }
+[data-theme="dark"] .ledger-activity-source:focus-visible { outline-color: #61afef; }
+.ledger-color-field { display: flex; align-items: center; gap: .5rem; }
+.ledger-color-field select { flex: 1; }
+.ledger-color-preview { display: block; width: 2rem; height: 2rem; flex: 0 0 2rem; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); }
+.salary-form .ledger-salary-choice { display: flex; flex-direction: row; align-items: center; gap: .5rem; margin-top: 1rem; }
+.ledger-salary-choice input { width: auto; }
+.ledger-color-green { background: #e9f7ed; }
+.ledger-color-red { background: #fdebed; }
+.ledger-color-purple { background: #f1eafa; }
+.ledger-color-blue { background: #e8f2fc; }
+.ledger-color-yellow { background: #fbf5dc; }
+.ledger-color-peach { background: #fcefe4; }
+[data-theme="dark"] .ledger-color-green { background: #273e33; }
+[data-theme="dark"] .ledger-color-red { background: #492f35; }
+[data-theme="dark"] .ledger-color-purple { background: #3a324b; }
+[data-theme="dark"] .ledger-color-blue { background: #293d50; }
+[data-theme="dark"] .ledger-color-yellow { background: #46402b; }
+[data-theme="dark"] .ledger-color-peach { background: #49382f; }
+.ledger-row-main, .ledger-row-value { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ledger-row-value { text-align: right; }
+.ledger-total-line { display: flex; justify-content: flex-end; align-items: center; gap: .25rem; }
+.ledger-history-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 22px; width: 22px; height: 22px; padding: 3px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-text-muted); cursor: pointer; }
+.ledger-history-button:hover, .ledger-history-button:focus-visible { color: var(--color-text); border-color: var(--color-text-muted); }
+.ledger-history-button svg { width: 100%; height: 100%; }
+.ledger-secondary { color: var(--color-text-muted); font-size: .8rem; overflow-wrap: anywhere; }
+.ledger-actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.ledger-amount { white-space: nowrap; }
+.ledger-warning { color: var(--color-loss); }
+.ledger-allocation-heading { margin: 1rem 0 .35rem; font-size: .9rem; }
+.ledger-allocation-row { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: .3rem 0; }
+.ledger-inflow { color: var(--color-profit); }
+.ledger-outflow { color: var(--color-loss); }
+.ledger-content .salary-empty { border-top: 0; }
+.ledger-history-chart { margin: .5rem 0 1rem; }
+.ledger-history-chart svg { display: block; width: 100%; height: 180px; overflow: visible; color: var(--color-primary); }
+.ledger-history-chart circle { fill: currentColor; }
+.ledger-chart-line { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ledger-chart-zero { stroke: var(--color-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ledger-chart-extremes { display: flex; justify-content: space-between; gap: 1rem; }
+.ledger-chart-privacy-message { display: none; }
+.privacy-on .ledger-history-chart { display: none; }
+.privacy-on .ledger-chart-privacy-message { display: block; }
+.ledger-history-heading { margin: 1rem 0 .35rem; }
+.salary-form select { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); border-radius: 4px; padding: .55rem .65rem; font: inherit; min-width: 0; }
+[hidden] { display: none !important; }
+@media (max-width: 650px) {
+    .ledger-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .ledger-actions { grid-column: 1 / -1; justify-content: flex-start; }
+    .ledger-row-value { max-width: 150px; }
+}

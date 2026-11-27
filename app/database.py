@@ -92,6 +92,34 @@ def _ensure_salary_received_date(connection) -> None:
             connection.exec_driver_sql("ALTER TABLE salary_payslips ADD COLUMN received_date DATE")
 
 
+def _ensure_salary_account_color(connection) -> None:
+    inspector = inspect(connection)
+    if inspector.has_table("salary_accounts"):
+        columns = {column["name"] for column in inspector.get_columns("salary_accounts")}
+        if "color" not in columns:
+            connection.exec_driver_sql("ALTER TABLE salary_accounts ADD COLUMN color VARCHAR(16)")
+
+
+def _ensure_payslip_salary_account(connection) -> None:
+    inspector = inspect(connection)
+    if inspector.has_table("salary_payslips"):
+        columns = {column["name"] for column in inspector.get_columns("salary_payslips")}
+        if "salary_account_id" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE salary_payslips ADD COLUMN salary_account_id INTEGER REFERENCES salary_accounts(id)"
+            )
+
+
+def _ensure_salary_entry_allocation_exclusion(connection) -> None:
+    inspector = inspect(connection)
+    if inspector.has_table("salary_ledger_entries"):
+        columns = {column["name"] for column in inspector.get_columns("salary_ledger_entries")}
+        if "exclude_from_salary_allocation" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE salary_ledger_entries ADD COLUMN exclude_from_salary_allocation BOOLEAN NOT NULL DEFAULT 0"
+            )
+
+
 async def init_db() -> None:
     """
     Create all database tables.
@@ -102,6 +130,9 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_ensure_salary_received_date)
+        await conn.run_sync(_ensure_salary_account_color)
+        await conn.run_sync(_ensure_payslip_salary_account)
+        await conn.run_sync(_ensure_salary_entry_allocation_exclusion)
 
 
 async def close_db() -> None:

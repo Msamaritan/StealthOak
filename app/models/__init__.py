@@ -14,7 +14,10 @@ from app.models.moneyflow import BankTransfer, BrokerCredit, MoneyFlowInvestment
 from app.models.ppf import PPFBalance, PPFTransaction
 from app.models.insurance import InsurancePolicy, InsurancePremiumPayment
 from app.models.user import User
-from app.models.salary import SalaryPayslip, SalaryLine, SalaryReceipt, SalaryTaxSettings
+from app.models.salary import (
+    SalaryAccount, SalaryAccountPreference, SalaryBalanceCheck, SalaryIncomeLink, SalaryLedgerEntry,
+    SalaryLine, SalaryPayslip, SalaryReceipt, SalaryRecipient, SalaryTaxSettings,
+)
 
 # This allows: from app.models import Portfolio
 # Instead of:  from app.models.portfolio import Portfolio
@@ -26,4 +29,5 @@ __all__ = [
     "PPFBalance", "PPFTransaction",
     "InsurancePolicy", "InsurancePremiumPayment",
     "User", "SalaryPayslip", "SalaryLine", "SalaryReceipt", "SalaryTaxSettings",
+    "SalaryAccount", "SalaryAccountPreference", "SalaryBalanceCheck", "SalaryIncomeLink", "SalaryLedgerEntry", "SalaryRecipient",
     ]

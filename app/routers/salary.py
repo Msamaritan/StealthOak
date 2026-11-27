@@ -12,6 +12,7 @@ from app.models import SalaryLine, SalaryPayslip, SalaryReceipt, SalaryTaxSettin
 from app.routers.auth import get_current_user
 from app.schemas.salary import SalaryCalculationInput, SalaryEstimateInput, SalaryPayslipInput, SalaryReceiptInput, SalaryTaxSettingsInput
 from app.services.salary_calculator import calculate_salary_estimate
+from app.services.salary_ledger import SALARY_CURRENCIES, ensure_salary_account, negative_balance_warnings
 from app.utils import get_configured_templates
 
 router = APIRouter(prefix="/salary-manager", tags=["Salary Manager"])
@@ -149,16 +150,26 @@ async def salary_page(
     }
     tax_settings["configured"] = settings is not None
     tax_settings["revision"] = settings.revision if settings else None
-    estimated_values = [Decimal(record["estimate"]["net"]) for record in payslips if record["estimate"]]
     actual_values = [Decimal(record["actual_net"]) for record in payslips if record["actual_net"] is not None]
+    gross_values = [
+        Decimal(record["base"]) + Decimal(record["phone_benefit"])
+        + sum((Decimal(line["amount"]) for line in record["lines"] if line["kind"] == "extra"), Decimal("0"))
+        for record in payslips
+    ]
+    actual_deduction_values = [
+        Decimal(record["actual_deductions"]) for record in payslips
+        if record["actual_deductions"] is not None
+    ]
     return templates.TemplateResponse("salary.html", {
         "request": request,
         "current_user": current_user,
         "selected_month": selected_month,
         "payslips": payslips,
         "tax_settings": tax_settings,
+        "ledger_currencies": SALARY_CURRENCIES,
+        "total_gross": f"{sum(gross_values, Decimal('0')):.2f}" if payslips else None,
         "total_received": f"{sum(actual_values, Decimal('0')):.2f}" if payslips and len(actual_values) == len(payslips) else None,
-        "total_estimate": f"{sum(estimated_values, Decimal('0')):.2f}" if payslips and len(estimated_values) == len(payslips) else None,
+        "total_actual_deductions": f"{sum(actual_deduction_values, Decimal('0')):.2f}" if payslips and len(actual_deduction_values) == len(payslips) else None,
     })
 
 
@@ -224,9 +235,14 @@ async def create_payslip(
         raise HTTPException(status_code=400, detail="Set your tax rates before adding a payslip.")
     if data.settings_revision is not None and data.settings_revision != settings.revision:
         raise HTTPException(status_code=409, detail="Tax settings changed. Reload the page before continuing.")
+    if data.received_date is None:
+        raise HTTPException(status_code=400, detail="Enter the date the salary was received.")
+    account_id = await ensure_salary_account(db, current_user.id)
+    if account_id is None:
+        raise HTTPException(status_code=409, detail="Choose a EUR salary account in Accounts and Jars before saving a payslip.")
     rates = (settings.withholding_rate, settings.pension_rate, settings.unemployment_rate)
     values = _calculate_values(data, rates)
-    payslip = SalaryPayslip(user_id=current_user.id)
+    payslip = SalaryPayslip(user_id=current_user.id, salary_account_id=account_id)
     _apply_payslip(payslip, data)
     payslip.withholding_rate, payslip.pension_rate, payslip.unemployment_rate = rates
     for field in ("withholding", "pension", "unemployment"):
@@ -252,10 +268,23 @@ async def update_payslip(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if await ensure_salary_account(db, current_user.id) is None:
+        raise HTTPException(status_code=409, detail="Choose a EUR salary account in Accounts and Jars before saving a payslip.")
     payslip = await _owned_record(db, SalaryPayslip, payslip_id, current_user.id)
+    previous_date = payslip.received_date
+    received_date = data.received_date if "received_date" in data.model_fields_set else payslip.received_date
+    if received_date is None:
+        raise HTTPException(status_code=400, detail="Enter the date the salary was received.")
     _apply_payslip(payslip, data)
     await db.flush()
-    return {"id": payslip.id}
+    warnings = []
+    account_id = payslip.salary_account_id
+    if account_id is not None and (previous_date is not None or received_date is not None):
+        dates = [date for date in (previous_date, received_date) if date is not None]
+        warnings = await negative_balance_warnings(
+            db, current_user.id, {account_id}, min(dates), max(dt.date.today(), *dates),
+        )
+    return {"id": payslip.id, "warnings": warnings}
 
 
 @router.delete("/payslips/{payslip_id}")
@@ -264,9 +293,18 @@ async def delete_payslip(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_salary_account(db, current_user.id)
     payslip = await _owned_record(db, SalaryPayslip, payslip_id, current_user.id)
+    account_id = payslip.salary_account_id
+    received_date = payslip.received_date
     await db.delete(payslip)
-    return {"success": True}
+    await db.flush()
+    warnings = []
+    if account_id is not None and received_date is not None:
+        warnings = await negative_balance_warnings(
+            db, current_user.id, {account_id}, received_date, max(dt.date.today(), received_date),
+        )
+    return {"success": True, "warnings": warnings}
 
 
 @router.post("/receipts")

@@ -24,8 +24,14 @@ from app.models import (
     PPFBalance,
     PPFTransaction,
     SalaryLine,
+    SalaryAccount,
+    SalaryAccountPreference,
+    SalaryBalanceCheck,
+    SalaryIncomeLink,
+    SalaryLedgerEntry,
     SalaryPayslip,
     SalaryReceipt,
+    SalaryRecipient,
     SalaryTaxSettings,
     SyncLog,
     Transaction,
@@ -232,6 +238,10 @@ async def delete_user(
     await db.execute(delete(PPFTransaction).where(PPFTransaction.ppf_id.in_(ppf_ids_subq)))
     await db.execute(delete(InsurancePremiumPayment).where(InsurancePremiumPayment.policy_id.in_(policy_ids_subq)))
     await db.execute(delete(SalaryLine).where(SalaryLine.payslip_id.in_(salary_ids_subq)))
+    await db.execute(delete(SalaryIncomeLink).where(SalaryIncomeLink.user_id == user_id))
+    await db.execute(delete(SalaryAccountPreference).where(SalaryAccountPreference.user_id == user_id))
+    await db.execute(delete(SalaryBalanceCheck).where(SalaryBalanceCheck.user_id == user_id))
+    await db.execute(delete(SalaryLedgerEntry).where(SalaryLedgerEntry.user_id == user_id))
 
     # Delete roots with direct user ownership.
     await db.execute(delete(SyncLog).where(SyncLog.user_id == user_id))
@@ -240,6 +250,8 @@ async def delete_user(
     await db.execute(delete(SalaryReceipt).where(SalaryReceipt.user_id == user_id))
     await db.execute(delete(SalaryPayslip).where(SalaryPayslip.user_id == user_id))
     await db.execute(delete(SalaryTaxSettings).where(SalaryTaxSettings.user_id == user_id))
+    await db.execute(delete(SalaryAccount).where(SalaryAccount.user_id == user_id))
+    await db.execute(delete(SalaryRecipient).where(SalaryRecipient.user_id == user_id))
     await db.execute(delete(InsurancePolicy).where(InsurancePolicy.user_id == user_id))
     await db.execute(delete(PPFBalance).where(PPFBalance.user_id == user_id))
     await db.execute(delete(BankTransfer).where(BankTransfer.user_id == user_id))

@@ -52,7 +52,7 @@
                 </li>
                 <li>
                     <a href="/salary-manager" class="nav-item {% if '/salary-manager' in request.url.path %}active{% endif %}">
-                        Salary Manager
+                        🏦 Salary Manager
                     </a>
                 </li>
                 <li>
@@ -112,6 +112,7 @@
             }
 
             window._applyPrivacyToDOM = function (on) {
+                document.documentElement.classList.toggle('privacy-on', on);
                 document.querySelectorAll('.pv').forEach(function (el) {
                     if (on) {
                         if (!el.hasAttribute('data-orig')) {

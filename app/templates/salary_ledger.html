@@ -1,0 +1,110 @@
+<div id="salary-ledger" class="salary-ledger-content" data-month="{{ selected_month }}">
+    <p id="ledger-error" class="salary-error" role="alert" hidden></p>
+
+    <section class="salary-section ledger-accounts-section" aria-labelledby="ledger-accounts-heading">
+        <div class="salary-section-heading">
+            <div><h3 id="ledger-accounts-heading">Accounts and Jars</h3><span id="ledger-as-of"></span></div>
+            <button type="button" class="btn btn-secondary" id="ledger-add-account">+ Add account</button>
+        </div>
+        <div id="ledger-accounts" class="ledger-content"><div class="salary-empty">Loading accounts...</div></div>
+
+        <div class="salary-section-heading ledger-subsection-heading">
+            <div><h3 id="ledger-recipients-heading">Recipients</h3><span>Transfers received</span></div>
+            <button type="button" class="btn btn-secondary" id="ledger-add-recipient">+ Add recipient</button>
+        </div>
+        <div id="ledger-recipients" class="ledger-content"><div class="salary-empty">Loading recipients...</div></div>
+
+    </section>
+
+    <section class="salary-section ledger-activity-section" aria-labelledby="ledger-activity-heading">
+        <div class="salary-section-heading">
+            <div><h3 id="ledger-activity-heading">Monthly activity</h3><span>{{ selected_month }}</span></div>
+            <button type="button" class="btn btn-primary" id="ledger-add-entry">+ Add activity</button>
+        </div>
+        <div id="ledger-entries" class="ledger-content"><div class="salary-empty">Loading activity...</div></div>
+    </section>
+
+    <section class="salary-section ledger-allocation-section" aria-labelledby="ledger-allocation-heading">
+        <div class="salary-section-heading">
+            <div><h3 id="ledger-allocation-heading">Allocation summary</h3><span>Tracked using each activity's salary month</span></div>
+        </div>
+        <div id="ledger-allocation" class="ledger-content"></div>
+    </section>
+</div>
+
+<script type="application/json" id="ledger-currencies">{{ ledger_currencies|tojson }}</script>
+
+<dialog id="ledger-account-dialog" class="salary-dialog salary-dialog-small" aria-labelledby="ledger-account-title">
+    <form id="ledger-account-form" class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="ledger-account-title">Add account</h3><button type="button" class="salary-close" data-ledger-close="ledger-account-dialog" aria-label="Close" title="Close">×</button></div>
+        <div class="salary-form-body">
+            <p class="salary-error" role="alert" hidden></p>
+            <div class="salary-form-grid">
+                <label>Name<input name="name" maxlength="100" required></label>
+                <label>Type<select name="kind" required><option value="bank">Bank</option><option value="wise">Wise</option><option value="jar">Wise Jar</option><option value="other">Other account</option></select></label>
+                <label>Currency<select name="currency" required>{% for code, symbol in ledger_currencies.items() %}<option value="{{ code }}"{% if code == 'EUR' %} selected{% endif %}>{{ symbol }} ({{ code }})</option>{% endfor %}</select></label>
+                <label>Decimal places<input name="precision" type="number" value="2" min="0" max="3" step="1" required></label>
+                <label>Colour<span class="ledger-color-field"><select name="color" required><option value="white">White</option><option value="green">Light green</option><option value="red">Light red</option><option value="purple">Light purple</option><option value="blue">Light blue</option><option value="yellow">Light yellow</option><option value="peach">Light peach</option></select><span id="ledger-color-preview" class="ledger-color-preview" aria-hidden="true"></span></span></label>
+                <label id="ledger-account-parent-group" hidden>Wise account<select name="parent_account_id"><option value="">Select account</option></select></label>
+                <label id="ledger-account-balance-group" hidden>Current balance<input name="balance" type="number" step="any" disabled><span class="ledger-secondary">Changing this creates an adjustment dated today.</span></label>
+            </div>
+            <div id="ledger-salary-account-group" hidden>
+                <label class="ledger-salary-choice"><input type="checkbox" name="use_for_salary"> Use as salary account</label>
+                <span class="ledger-secondary">Use a non-jar EUR account with two decimal places. Changing this affects future payslips only.</span>
+            </div>
+        </div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-ledger-close="ledger-account-dialog">Cancel</button><button type="submit" class="btn btn-primary">Save account</button></div>
+    </form>
+</dialog>
+
+<dialog id="ledger-recipient-dialog" class="salary-dialog salary-dialog-small" aria-labelledby="ledger-recipient-title">
+    <form id="ledger-recipient-form" class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="ledger-recipient-title">Add recipient</h3><button type="button" class="salary-close" data-ledger-close="ledger-recipient-dialog" aria-label="Close" title="Close">×</button></div>
+        <div class="salary-form-body">
+            <p class="salary-error" role="alert" hidden></p>
+            <div class="salary-form-grid">
+                <label>Name<input name="name" maxlength="100" required></label>
+                <label>Received currency<select name="currency" required>{% for code, symbol in ledger_currencies.items() %}<option value="{{ code }}"{% if code == 'INR' %} selected{% endif %}>{{ symbol }} ({{ code }})</option>{% endfor %}</select></label>
+                <label>Decimal places<input name="precision" type="number" value="2" min="0" max="3" step="1" required></label>
+            </div>
+        </div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-ledger-close="ledger-recipient-dialog">Cancel</button><button type="submit" class="btn btn-primary">Save recipient</button></div>
+    </form>
+</dialog>
+
+<dialog id="ledger-entry-dialog" class="salary-dialog" aria-labelledby="ledger-entry-title">
+    <form id="ledger-entry-form" class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="ledger-entry-title">Add activity</h3><button type="button" class="salary-close" data-ledger-close="ledger-entry-dialog" aria-label="Close" title="Close">×</button></div>
+        <div class="salary-form-body">
+            <p class="salary-error" role="alert" hidden></p>
+            <div class="salary-form-grid">
+                <label>Type<select name="kind" required><option value="transfer">Transfer</option><option value="expense">Expense</option><option value="income">Other income</option><option value="refund">Refund</option><option value="adjustment">Balance adjustment</option></select></label>
+                <label>Transaction date<input name="transaction_date" type="date" required></label>
+                <label>Salary month (optional)<input name="salary_month" type="month" value="{{ selected_month }}"></label>
+                <label id="ledger-entry-source-group">From account<select name="source_account_id"><option value="">Select account</option></select></label>
+                <label id="ledger-entry-target-type-group">Destination type<select name="target_type"><option value="account">Account or Jar</option><option value="recipient">Recipient</option></select></label>
+                <label id="ledger-entry-destination-group">To account<select name="destination_account_id"><option value="">Select account</option></select></label>
+                <label id="ledger-entry-recipient-group" hidden>Recipient<select name="recipient_id"><option value="">Select recipient</option></select></label>
+                <label><span id="ledger-entry-amount-label">Amount</span><input name="amount" type="number" step="0.001" required></label>
+                <label id="ledger-entry-rate-group" hidden><span id="ledger-entry-rate-label">Exchange rate</span><input name="exchange_rate" type="number" min="0.000000000001" step="any"></label>
+                <label id="ledger-entry-received-group" hidden><span id="ledger-entry-received-label">Actual received (optional)</span><input name="received_amount" type="number" min="0.001" step="0.001"></label>
+            </div>
+            <div id="ledger-entry-allocation-group">
+                <label class="ledger-salary-choice"><input type="checkbox" name="exclude_from_salary_allocation"> Not funded by salary</label>
+                <span class="ledger-secondary">Exclude this transfer or expense from salary allocation; it remains in account balances and monthly activity.</span>
+            </div>
+            <p id="ledger-quote" class="ledger-secondary" aria-live="polite"></p>
+            <label>Notes<textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+        </div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-ledger-close="ledger-entry-dialog">Cancel</button><button type="submit" class="btn btn-primary">Save activity</button></div>
+    </form>
+</dialog>
+
+<dialog id="ledger-history-dialog" class="salary-dialog" aria-labelledby="ledger-history-title">
+    <div class="salary-form">
+        <div class="salary-dialog-heading"><h3 id="ledger-history-title">History and trend</h3><button type="button" class="salary-close" data-ledger-close="ledger-history-dialog" aria-label="Close" title="Close">×</button></div>
+        <div id="ledger-history-content" class="salary-form-body"></div>
+        <div class="salary-dialog-actions"><button type="button" class="btn btn-secondary" data-ledger-close="ledger-history-dialog">Close</button></div>
+    </div>
+</dialog>
+
